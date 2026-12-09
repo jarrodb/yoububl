@@ -80,13 +80,22 @@ The uploader clicks inside a bubble. The fill:
 4. Samples `paper` as the median of interior pixels that were not letters, and `ink` as the median of the hole pixels.
 5. Paints the interior with paper texture, not a flat color: tiles taken from the clean interior, chosen and mirrored by a pseudo-random sequence seeded from the source ID and area order. Clean modern art with a flat interior gets a flat fill.
 
+Found in phase 0:
+
+- Tolerance can be automatic. The fill runs at increasing tolerances; the cleared area grows, settles at the balloon, then jumps when it escapes into the art. The last tolerance before the jump is stored.
+- A fill that escapes retries with everything outside tolerance thickened by 2 px, so breaks in hand-drawn outlines narrower than 5 px hold it. Only used after an escape: in dense lettering the thickening also seals the lanes between lines.
+- An area whose fill or final mask touches the image edge, covers over a quarter of the image, or is under 64 px is a failure: it is flagged and never painted.
+- Ink is the 15th percentile of letter pixels, past their soft edges, not the median.
+
 Drawn areas (`seed` null) skip steps 1 and 2: the polygon the uploader drew is the outline, and lettering pixels are those inside it farther than `tolerance` from the polygon's median color. Steps 4 and 5 then run as for filled areas.
 
 Limits for the first release: speech bubbles, thought balloons, and caption boxes with fairly flat interiors. Text drawn into the art (sound effects, signs) needs generative fill, which is not deterministic, and is out. An area whose fill leaks to the panel edge, or whose text box is under a minimum size, is flagged at upload and the uploader draws it instead.
 
 ## Lettering and fit
 
-- Comic conventions: capitals by default, tight leading, centered, lines widest in the middle so the text block follows the bubble.
+- Comic conventions: capitals by default, tight leading, every line centered on one axis through the balloon, lines widest in the middle so the text block follows the bubble.
+- Every area in a panel is set at one size, the smallest that fits all of them, as lettering on a page is one size. The text block may move up or down from the balloon's centroid to a wider part, at a cost that keeps it near the center.
+- Lines reserve the words' real ink extent above and below the baseline, at least the cap height.
 - Alignment defaults to centered; the per-area alignment control overrides it. Formatting applies to selected text; font, size mode, and alignment apply to the whole area.
 - Line breaking uses the polygon, not the rectangle: at each candidate line's height the available width is the longest chord of the polygon there, inset by a margin. A word wider than every chord is hyphenated by character. Empty areas render as cleared paper. A balanced breaker minimizes raggedness across lines, and a binary search finds the largest size that fits, down to a floor. Fixed-size mode keeps the chosen size and reports overflow; a meme with overflow cannot be posted.
 - Text renders in the area's `ink` color, blended by multiply onto the cleared paper so texture shows through. When `ink` is lighter than `paper` (light lettering on a dark caption box) the blend is normal. For scanned sources, a blur and grain measured from the paper match the scan's softness. Clean sources get neither.
@@ -94,9 +103,9 @@ Limits for the first release: speech bubbles, thought balloons, and caption boxe
 
 ## Rendering
 
-One Go package, `render`, holds clearing, outline tracing, text shaping, line breaking, and compositing. Text shaping uses `github.com/go-text/typesetting` so measurement matches between targets. Fonts and every other asset the renderer reads are embedded in the package at pinned versions. A CI test renders fixture panels with both builds and requires identical bytes. It builds two ways:
+One Go package, `render`, holds clearing, outline tracing, text shaping, line breaking, and compositing. Text shaping uses `github.com/go-text/typesetting` so measurement matches between targets. Fonts and every other asset the renderer reads are embedded in the package at pinned versions. Floating point math is identical on amd64 and WebAssembly but arm64 may fuse multiply-adds, so the server renders on amd64. Each glyph is rasterized in its own small rasterizer so the rasterizer stays on its integer path. A CI test renders fixture panels with both builds and requires identical bytes. It builds two ways:
 
-- WebAssembly, loaded by the web builder for live preview.
+- WebAssembly, loaded by the web builder for live preview. Clearing runs once per source; typing re-runs only fitting and compositing.
 - Native, inside the API, for the stored result.
 
 A meme is data: the source ID, the text and style per area, and the renderer version. The API renders the PNG on first request and stores it in S3, keyed by meme ID and renderer version. Images are served from S3 through the API (see Safety and limits). Remix copies the data into a new draft. `renderer_version` records which build produced the cached image. A renderer change bumps the version, and old memes re-render under the new version on their next request; changes are expected to be small, and the fixture tests show them before release.
