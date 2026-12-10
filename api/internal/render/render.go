@@ -16,7 +16,7 @@ import (
 )
 
 // Version identifies the pixel output; bump it on any change that alters pixels.
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 // Area is one balloon: a seed point normalized to the image, the fill
 // tolerance in OKLab delta E x 100, and the text to set.
@@ -194,9 +194,11 @@ func (p *Prepared) Letter(texts []string) (*Result, error) {
 	return res, nil
 }
 
-// matchSlack lets new lettering run a little larger than the original's
-// capitals: hand lettering's glyph boxes run shorter than a font's caps.
-const matchSlack = 1.15
+// matchSlack lets new lettering run larger than the original's capitals
+// when the bubble has room. The bubble is blank now, and old strips lettered
+// small for the width of a newspaper page: at the original size, lettering
+// shown on a phone is too small to read.
+const matchSlack = 1.6
 
 // matchSize is the em size at which t's capitals are letterH pixels tall,
 // times matchSlack; 0 when letterH is unknown.
