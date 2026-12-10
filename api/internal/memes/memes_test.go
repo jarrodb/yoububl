@@ -3,6 +3,7 @@ package memes_test
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -79,5 +80,86 @@ func TestSeedListGetPrune(t *testing.T) {
 func TestBadCursor(t *testing.T) {
 	t.Parallel()
 	_, err := memes.New(testdb.New(t).Pool).List(context.Background(), "%%%", 10)
+	require.ErrorIs(t, err, memes.ErrBadCursor)
+}
+
+func TestListMix(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := testdb.New(t).Pool
+	srcRepo, repo := sources.New(pool), memes.New(pool)
+	src, err := srcRepo.UpsertSeed(ctx, sources.Seed{
+		Ref: "p", Title: "t", Width: 400, Height: 300, Keys: sources.Keys{Original: "o.png"},
+		Areas: []sources.Area{{Seed: &[2]float64{0.5, 0.5}, Tolerance: 8}},
+	})
+	require.NoError(t, err)
+	want := map[string]bool{}
+	for i := range 9 {
+		ref := string(rune('a' + i))
+		short, err := repo.UpsertSeed(ctx, memes.Seed{
+			Ref: ref, SourceID: src.ID, RenderVersion: "v", ImageKey: ref + ".png", Width: 1, Height: 1,
+			Content: memes.Content{Version: 1, Areas: []memes.AreaText{{AreaID: src.AreaIDs[0], Text: ref}}},
+		})
+		require.NoError(t, err)
+		want[short] = true
+	}
+
+	order := func(seed int64) []string {
+		var out []string
+		cursor := ""
+		for {
+			page, err := repo.ListMix(ctx, seed, cursor, 4)
+			require.NoError(t, err)
+			for _, m := range page.Items {
+				out = append(out, m.ShortID)
+			}
+			if page.Next == "" {
+				return out
+			}
+			cursor = page.Next
+		}
+	}
+	a := order(42)
+	require.Len(t, a, 9, "paging visits every meme once")
+	got := map[string]bool{}
+	for _, id := range a {
+		got[id] = true
+	}
+	assert.Equal(t, want, got)
+	assert.Equal(t, a, order(42), "a seed gives the same order")
+
+	// A meme published mid-scroll does not reshuffle the pages already
+	// handed out: the rest of the walk still visits each earlier meme once.
+	first, err := repo.ListMix(ctx, 42, "", 4)
+	require.NoError(t, err)
+	_, err = repo.UpsertSeed(ctx, memes.Seed{
+		Ref: "late", SourceID: src.ID, RenderVersion: "v", ImageKey: "late.png", Width: 1, Height: 1,
+		Content: memes.Content{Version: 1, Areas: []memes.AreaText{{AreaID: src.AreaIDs[0], Text: "late"}}},
+	})
+	require.NoError(t, err)
+	seen := map[string]bool{}
+	for _, m := range first.Items {
+		seen[m.ShortID] = true
+	}
+	for cursor := first.Next; cursor != ""; {
+		page, err := repo.ListMix(ctx, 42, cursor, 4)
+		require.NoError(t, err)
+		for _, m := range page.Items {
+			assert.False(t, seen[m.ShortID], "meme repeated after a mid-scroll publish")
+			seen[m.ShortID] = true
+		}
+		cursor = page.Next
+	}
+	for id := range want {
+		assert.True(t, seen[id], "meme skipped after a mid-scroll publish")
+	}
+
+	differs := false
+	for seed := int64(1); seed < 10 && !differs; seed++ {
+		differs = !slices.Equal(a, order(seed))
+	}
+	assert.True(t, differs, "another seed gives another order")
+
+	_, err = repo.ListMix(ctx, 1, "%%%", 4)
 	require.ErrorIs(t, err, memes.ErrBadCursor)
 }

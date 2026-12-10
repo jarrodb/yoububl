@@ -1,5 +1,4 @@
 import { Link, NavLink, Outlet } from 'react-router'
-import { useApiVersion } from '../api/useApiVersion'
 import { Wordmark } from './Wordmark'
 
 export function Shell() {
@@ -31,20 +30,13 @@ export function Shell() {
   )
 }
 
+// Build and renderer versions are for debugging: GET /api/v1/version.
 function Footer() {
-  const version = useApiVersion()
   return (
     <footer className="footer">
       <div className="footer-inner">
         <span>yoububl</span>
-        <span className="footer-version">
-          {version.status === 'ready' && (
-            <>
-              API {version.info.version} ({version.info.commit.slice(0, 7)}), renderer {version.info.render}
-            </>
-          )}
-          {version.status === 'error' && 'API unavailable'}
-        </span>
+        <span className="footer-note">Old comics, new jokes. Every panel is public domain.</span>
       </div>
     </footer>
   )

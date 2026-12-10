@@ -4,6 +4,8 @@ import (
 	"image"
 	"math"
 	"sort"
+
+	"github.com/jarrodb/yoububl/api/internal/render"
 )
 
 // splitPanels cuts a page along light gutters, recursively, rows then columns.
@@ -193,7 +195,7 @@ func detectBalloons(img *image.RGBA) []candidate {
 
 	var seeds []candidate
 	for id, c := range comps {
-		if c.edge || c.n < max(400, w*h/500) || c.n*10 > w*h*3 {
+		if c.n < max(400, w*h/500) || c.n*10 > w*h*3 {
 			continue
 		}
 		bb := c.box
@@ -412,4 +414,196 @@ func textRows(glyphs []image.Rectangle, med float64) (image.Rectangle, bool) {
 		}
 	}
 	return text, found
+}
+
+// textBlocks finds lettering by its shape alone: letter-sized dark marks
+// that sit side by side in rows, rows stacked into blocks. It finds
+// lettering whatever surrounds it, so it catches balloons whose outline is
+// open or too thin for the light-region search. Returned boxes are in panel
+// pixels; letterH is each block's glyph height.
+func textBlocks(img *image.RGBA, minGlyphs int) (blocks []image.Rectangle, letterH []float64) {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	ls := make([]float64, w*h)
+	for y := range h {
+		for x := range w {
+			ls[y*w+x] = lum(img, x, y)
+		}
+	}
+	thr := percentile(ls, 0.92) * 0.55
+	dark := make([]bool, w*h)
+	for i, v := range ls {
+		dark[i] = v < thr
+	}
+	_, comps := label(dark, w, h, true)
+	minH, maxH := max(5, int(float64(h)*0.012)), int(float64(h)*0.09)
+	var glyphs []image.Rectangle
+	for _, c := range comps {
+		gh, gw := c.box.Dy(), c.box.Dx()
+		if gh < minH || gh > maxH || gw > gh*3 || c.edge {
+			continue
+		}
+		// Ink share of the box: strokes, not solid blobs or hairlines.
+		if share := float64(c.n) / float64(gw*gh); share < 0.12 || share > 0.75 {
+			continue
+		}
+		glyphs = append(glyphs, c.box)
+	}
+
+	// Rows: glyphs of similar height on a shared centre line, each within
+	// 1.2 glyph heights of the next.
+	sort.Slice(glyphs, func(i, j int) bool { return glyphs[i].Min.X < glyphs[j].Min.X })
+	used := make([]bool, len(glyphs))
+	type row struct {
+		box image.Rectangle
+		n   int
+		h   float64
+	}
+	var rows []row
+	for i, g := range glyphs {
+		if used[i] {
+			continue
+		}
+		r := row{box: g, n: 1, h: float64(g.Dy())}
+		used[i] = true
+		cy := float64(g.Min.Y+g.Max.Y) / 2
+		for j := i + 1; j < len(glyphs); j++ {
+			o := glyphs[j]
+			if used[j] {
+				continue
+			}
+			if float64(o.Min.X-r.box.Max.X) > r.h*1.2 {
+				break
+			}
+			ocy := float64(o.Min.Y+o.Max.Y) / 2
+			oh := float64(o.Dy())
+			if math.Abs(ocy-cy) <= r.h*0.45 && oh >= r.h*0.5 && oh <= r.h*1.8 {
+				r.box = r.box.Union(o)
+				r.n++
+				used[j] = true
+			}
+		}
+		if r.n >= min(3, minGlyphs) {
+			rows = append(rows, r)
+		}
+	}
+
+	// Blocks: rows that overlap horizontally and sit within 1.6 row heights.
+	sort.Slice(rows, func(i, j int) bool { return rows[i].box.Min.Y < rows[j].box.Min.Y })
+	taken := make([]bool, len(rows))
+	for i, r := range rows {
+		if taken[i] {
+			continue
+		}
+		box, glyphsN, hs := r.box, r.n, []float64{r.h}
+		taken[i] = true
+		for j := i + 1; j < len(rows); j++ {
+			o := rows[j]
+			if taken[j] {
+				continue
+			}
+			if float64(o.box.Min.Y-box.Max.Y) > r.h*1.6 {
+				continue
+			}
+			if o.box.Max.X < box.Min.X || o.box.Min.X > box.Max.X {
+				continue
+			}
+			box = box.Union(o.box)
+			glyphsN += o.n
+			hs = append(hs, o.h)
+			taken[j] = true
+		}
+		// One short row is as likely a fence or hatching as words.
+		if glyphsN >= minGlyphs {
+			sort.Float64s(hs)
+			blocks = append(blocks, box)
+			letterH = append(letterH, hs[len(hs)/2])
+		}
+	}
+	return blocks, letterH
+}
+
+// blockSeed is a paper pixel for a text block: the light pixel inside the
+// block, grown by half a glyph, farthest from any ink. Between the lines of a
+// balloon that is the paper the fill should start from.
+func blockSeed(img *image.RGBA, block image.Rectangle, letterH float64) (image.Point, bool) {
+	b := img.Bounds()
+	grow := int(letterH / 2)
+	r := block.Inset(-grow).Intersect(b)
+	ls := make([]float64, 0, r.Dx()*r.Dy())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			ls = append(ls, lum(img, x, y))
+		}
+	}
+	thr := percentile(ls, 0.9) * 0.8
+	w := b.Dx()
+	labels := make([]int32, w*b.Dy())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if lum(img, x, y) >= thr {
+				labels[y*w+x] = 1
+			}
+		}
+	}
+	x, y := deepest(labels, w, r, 1)
+	if labels[y*w+x] != 1 {
+		return image.Point{}, false
+	}
+	return image.Pt(x, y), true
+}
+
+// uncovered reports text blocks no cleared mask covers: lettering the
+// detector missed or the renderer left. Covered means half the block's box
+// lies inside one mask's box.
+func uncovered(blocks []image.Rectangle, masks []*render.Mask) []int {
+	var out []int
+	for i, bl := range blocks {
+		covered := false
+		for _, m := range masks {
+			if m == nil {
+				continue
+			}
+			if in := bl.Intersect(m.Bounds()); in.Dx()*in.Dy()*2 >= bl.Dx()*bl.Dy() {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// residualLettering counts runs of lettering left in or at the edge of cleared areas:
+// glyphs the fill did not reach because they touch the balloon outline.
+func residualLettering(cleared *image.RGBA, masks []*render.Mask) int {
+	blocks, hs := textBlocks(cleared, 3)
+	n := 0
+	for i, bl := range blocks {
+		// Within a third of a glyph of a cleared pixel: lettering on the
+		// outline, not a sign or caption elsewhere in the art.
+		near := bl.Inset(-max(2, int(hs[i]/3)))
+		for _, m := range masks {
+			if touches(m, near) {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// touches reports a set pixel of m inside r.
+func touches(m *render.Mask, r image.Rectangle) bool {
+	r = r.Intersect(image.Rect(0, 0, m.W, m.H))
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if m.Pix[y*m.W+x] {
+				return true
+			}
+		}
+	}
+	return false
 }

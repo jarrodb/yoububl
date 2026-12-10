@@ -15,9 +15,11 @@ test('shell renders and routes between screens', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Upload' })).toBeVisible()
 })
 
-test('footer shows the API and renderer versions', async ({ page }) => {
+test('footer shows the tagline, not build versions', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('contentinfo')).toContainText(/renderer \d+\.\d+\.\d+/)
+  const footer = page.getByRole('contentinfo')
+  await expect(footer).toContainText('Old comics, new jokes.')
+  await expect(footer).not.toContainText('renderer')
 })
 
 test('unknown paths show the not found page', async ({ page }) => {

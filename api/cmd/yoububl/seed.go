@@ -12,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jarrodb/yoububl/api/internal/config"
 	"github.com/jarrodb/yoububl/api/internal/db"
+	"github.com/jarrodb/yoububl/api/internal/legibility"
 	"github.com/jarrodb/yoububl/api/internal/logging"
 	"github.com/jarrodb/yoububl/api/internal/memes"
 	"github.com/jarrodb/yoububl/api/internal/render"
@@ -100,7 +102,10 @@ func newSeed() *cobra.Command {
 			}
 			repo := sources.New(pool.Pool)
 			memeRepo := memes.New(pool.Pool)
-			var memeRefs []string
+			// Non-nil: pgx sends a nil slice as NULL, and NOT (ref = ANY(NULL))
+			// would prune nothing when no example qualifies.
+			memeRefs := []string{}
+			skipped := 0
 
 			put := func(key, path, contentType string) error {
 				f, err := os.Open(filepath.Join(dir, path)) //nolint:gosec // paths come from the operator's manifest
@@ -158,9 +163,14 @@ func newSeed() *cobra.Command {
 					if len(mm.Texts) != len(s.Areas) {
 						return fmt.Errorf("meme %s: %d texts for %d areas", mm.Ref, len(mm.Texts), len(s.Areas))
 					}
-					m, err := renderSeedMeme(ctx, store, filepath.Join(dir, s.Image), seeded, mm.Ref, mm.Texts, seed.Areas)
+					m, why, err := renderSeedMeme(ctx, store, filepath.Join(dir, s.Image), seeded, mm.Ref, mm.Texts, seed.Areas)
 					if err != nil {
 						return fmt.Errorf("meme %s: %w", mm.Ref, err)
+					}
+					if why != "" {
+						log.WarnContext(ctx, "meme not legible, skipped", "meme", mm.Ref, "why", why)
+						skipped++
+						continue
 					}
 					if _, err := memeRepo.UpsertSeed(ctx, m); err != nil {
 						return err
@@ -170,7 +180,7 @@ func newSeed() *cobra.Command {
 			}
 			pruned := int64(0)
 			if prune {
-				refs := make([]string, len(m.Sources))
+				refs := make([]string, len(m.Sources)) // non-nil even when empty
 				for i, s := range m.Sources {
 					refs[i] = s.Ref
 				}
@@ -181,7 +191,7 @@ func newSeed() *cobra.Command {
 					return err
 				}
 			}
-			log.InfoContext(ctx, "seeded", "sources", len(m.Sources), "memes", len(memeRefs), "withdrawn", pruned)
+			log.InfoContext(ctx, "seeded", "sources", len(m.Sources), "memes", len(memeRefs), "illegible", skipped, "withdrawn", pruned)
 			return nil
 		},
 	}
@@ -204,21 +214,22 @@ func fileHash(path string) (string, error) {
 }
 
 // renderSeedMeme renders an example meme with the server's renderer and
-// stores the PNG under a key that carries its content hash.
+// stores the PNG under a key that carries its content hash. A meme with an
+// illegible bubble (legibility.Check) is not stored; why says which and why.
 //
 // The spec's source ID is the panel's short ID, as the browser builder
 // passes it, so the same texts render to the same pixels in both.
 func renderSeedMeme(ctx context.Context, store *storage.Store, imagePath string, src sources.Seeded,
 	ref string, texts []string, areas []sources.Area,
-) (memes.Seed, error) {
+) (memes.Seed, string, error) {
 	f, err := os.Open(imagePath) //nolint:gosec // paths come from the operator's manifest
 	if err != nil {
-		return memes.Seed{}, err
+		return memes.Seed{}, "", err
 	}
 	img, err := png.Decode(f)
 	_ = f.Close() // read-only
 	if err != nil {
-		return memes.Seed{}, err
+		return memes.Seed{}, "", err
 	}
 	spec := render.Spec{SourceID: src.ShortID}
 	content := memes.Content{Version: memes.ContentVersion}
@@ -228,20 +239,28 @@ func renderSeedMeme(ctx context.Context, store *storage.Store, imagePath string,
 	}
 	res, err := render.Render(img, spec)
 	if err != nil {
-		return memes.Seed{}, err
+		return memes.Seed{}, "", err
+	}
+	for i, a := range res.Areas {
+		if strings.TrimSpace(texts[i]) == "" {
+			continue
+		}
+		if why := legibility.Check(a.CapHeight, img.Bounds().Dx(), a.Ink, a.Paper, a.Overflow); why != "" {
+			return memes.Seed{}, fmt.Sprintf("bubble %d: %s", i+1, why), nil
+		}
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, res.Rendered); err != nil {
-		return memes.Seed{}, err
+		return memes.Seed{}, "", err
 	}
 	sum := sha256.Sum256(buf.Bytes())
 	key := "renders/seed/" + ref + "-" + render.Version + "-" + hex.EncodeToString(sum[:8]) + ".png"
 	if err := store.Put(ctx, key, "image/png", bytes.NewReader(buf.Bytes()), int64(buf.Len())); err != nil {
-		return memes.Seed{}, err
+		return memes.Seed{}, "", err
 	}
 	b := res.Rendered.Bounds()
 	return memes.Seed{
 		Ref: ref, SourceID: src.ID, Content: content, RenderVersion: render.Version,
 		ImageKey: key, Width: b.Dx(), Height: b.Dy(),
-	}, nil
+	}, "", nil
 }

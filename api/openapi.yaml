@@ -12,11 +12,11 @@ paths:
       description: Published memes newest first (Funnies New), in cursor pages.
       operationId: listMemes
       parameters:
-        - description: A next_cursor from the previous page.
+        - description: A next_cursor from the previous page, with the same order and seed.
           in: query
           name: cursor
           schema:
-            description: A next_cursor from the previous page.
+            description: A next_cursor from the previous page, with the same order and seed.
             type:
               - "null"
               - string
@@ -27,6 +27,25 @@ paths:
             description: Page size, 24 when absent.
             maximum: 100
             minimum: 1
+            type:
+              - "null"
+              - integer
+        - description: 'new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed.'
+          in: query
+          name: order
+          schema:
+            description: 'new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed.'
+            enum:
+              - new
+              - mix
+            type:
+              - "null"
+              - string
+        - description: Shuffle key for order=mix; the same seed gives the same order. Required with mix.
+          in: query
+          name: seed
+          schema:
+            description: Shuffle key for order=mix; the same seed gives the same order. Required with mix.
             type:
               - "null"
               - integer

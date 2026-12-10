@@ -101,6 +101,86 @@ func (r *Repo) List(ctx context.Context, cursor string, limit int) (Page, error)
 	return page, nil
 }
 
+// mixScore is a meme's place in the Mix feed: a pseudo-random value in
+// [0, 1) keyed by the visit's seed and the meme, plus up to recencyBonus for
+// a meme published in the last few weeks (decaying with a two-week time
+// constant, measured from a reference time, $5). The first page takes the
+// newest meme's publish time as the reference and the cursor carries it, so
+// a meme published or hidden mid-scroll cannot shift the scores of the rest. Random so Funnies is different on each visit; the bonus keeps
+// new memes near the top.
+const mixScore = `(('x' || substr(md5($1::bigint::text || m.id::text), 1, 8))::bit(32)::bigint / 4294967296.0
+	+ 0.6 * exp(-greatest(0, extract(epoch FROM ($5::timestamptz - m.published_at))) / 1209600.0))`
+
+// ListMix returns published memes in the Mix order for seed, a page at a
+// time. The same seed gives the same order.
+func (r *Repo) ListMix(ctx context.Context, seed int64, cursor string, limit int) (Page, error) {
+	var after *float64
+	var afterID uuid.UUID
+	var ref time.Time
+	if strings.TrimSpace(cursor) != "" {
+		b, err := base64.RawURLEncoding.DecodeString(cursor)
+		if err != nil {
+			return Page{}, ErrBadCursor
+		}
+		var c mixCursor
+		if err := json.Unmarshal(b, &c); err != nil || c.ID == uuid.Nil {
+			return Page{}, ErrBadCursor
+		}
+		after, afterID, ref = &c.Score, c.ID, c.Ref
+	} else {
+		var newest *time.Time
+		if err := r.pool.QueryRow(ctx, `SELECT max(published_at) FROM memes WHERE status = 'published'`).Scan(&newest); err != nil {
+			return Page{}, fmt.Errorf("list memes mix: %w", err)
+		}
+		ref = time.Now()
+		if newest != nil {
+			ref = *newest
+		}
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT * FROM (
+			SELECT `+memeColumns+`, `+mixScore+` AS score
+			FROM memes m JOIN sources s ON s.id = m.source_id
+			WHERE m.status = 'published' AND m.image_key IS NOT NULL AND s.status = 'approved'
+		) q
+		WHERE $2::float8 IS NULL OR (q.score, q.id) < ($2, $3)
+		ORDER BY q.score DESC, q.id DESC
+		LIMIT $4`, seed, after, afterID, limit+1, ref)
+	if err != nil {
+		return Page{}, fmt.Errorf("list memes mix: %w", err)
+	}
+	defer rows.Close()
+	var items []Meme
+	var scores []float64
+	for rows.Next() {
+		var m Meme
+		var score float64
+		if err := rows.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt,
+			&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &score); err != nil {
+			return Page{}, fmt.Errorf("list memes mix: %w", err)
+		}
+		items = append(items, m)
+		scores = append(scores, score)
+	}
+	if err := rows.Err(); err != nil {
+		return Page{}, fmt.Errorf("list memes mix: %w", err)
+	}
+	var page Page
+	if len(items) > limit {
+		items = items[:limit]
+		b, _ := json.Marshal(mixCursor{Score: scores[limit-1], ID: items[limit-1].ID, Ref: ref}) //nolint:errchkjson // fixed struct
+		page.Next = base64.RawURLEncoding.EncodeToString(b)
+	}
+	page.Items = items
+	return page, nil
+}
+
+type mixCursor struct {
+	Score float64   `json:"s"`
+	ID    uuid.UUID `json:"i"`
+	Ref   time.Time `json:"r"` // the recency reference of the first page
+}
+
 // Get returns one published meme by short ID.
 func (r *Repo) Get(ctx context.Context, shortID string) (Meme, error) {
 	rows, err := r.pool.Query(ctx, `

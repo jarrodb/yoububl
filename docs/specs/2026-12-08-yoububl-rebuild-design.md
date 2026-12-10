@@ -182,7 +182,8 @@ flowchart LR
 - Binaries: one `yoububl` (cobra) with `serve`, `work`, `migrate`, `version`.
 - The API is served under `/api/v1`. The tunnel and local HTTPRoutes send `/api/*` and `/m/*` to the API and everything else to web.
 - Make starts from a browser of approved sources, newest first, searchable by source and circa year. Drafts autosave.
-- Funnies New is newest first; Top ranks by likes within the last 7 days, then by time. Both use cursor pagination.
+- Funnies opens on Mix: a shuffle keyed by a per-visit seed that leans to recent memes, stable while scrolling. New is newest first; Top ranks by likes within the last 7 days, then by time, and joins Mix once likes exist. All three use cursor pagination and load as the reader scrolls. The first screen is never empty: with no memes yet, Funnies shows panels waiting for a caption.
+- Public IDs are 8-character URL-safe strings (`/make/{id}`, `/m/{id}`); UUIDs stay internal.
 - Layout: Funnies, the share page, and the builder work on phones. Marking areas at upload is desktop only in the first release.
 
 ## Data
@@ -231,7 +232,7 @@ Every phase ships with its unit and integration tests (testcontainers for Postgr
 
 ## Open questions
 
-- The lettering font shortlist and licenses.
+- The lettering font shortlist: Shantell Sans, Comic Neue, Bangers, Patrick Hand, and Kalam (all SIL OFL) are chosen; Comic Neue Bold is the only one embedded so far.
 - Whether the seed library import needs per-collection terms beyond public domain status.
 - Whether the post-login Action enforces MFA, as mdm's does. Passwordless email and social sign-in already avoid passwords; MFA adds a step for a caption app.
 
@@ -250,3 +251,8 @@ Every phase ships with its unit and integration tests (testcontainers for Postgr
 - Memes publish without review; reports hide them. Sources are reviewed first.
 - Legacy users, panels, and captions are not migrated.
 - Own Auth0 tenant with plain users, no Organizations; own Cloudflare tunnel in production; deployment layout copied from mdm, minus its device-management parts.
+- The seed library and the read-only builder came before sign-in (2026-12-09): `sources`, `areas` and `memes` tables, `yoububl seed` loading a bundle from `api/cmd/corpus`, panel and meme endpoints, Make, and Funnies with example memes. Posting, likes, and uploads still wait on sign-in.
+- Seed panels come from public domain pages on Wikimedia Commons (1930 or earlier). A panel enters the library only when every bubble clears cleanly and no lettering is left: the corpus tool finds lettering by its shape (rows of letter-sized marks) as well as by enclosed light regions, and rejects a panel when any lettering is uncovered or left at a bubble's edge. `api/cmd/corpus/curated.json` lists the panels checked by eye and their example captions.
+- Example captions are clean, everyday humor, including present-day concepts on old art. No politicians, elections, or wars.
+- Renderer 0.2.0: a fill escapes when it is far from convex (solidity under 0.75), or reaches the image edge without being balloon-shaped (under 0.88); this also triggers the gap-closing retry. Lettering is sized per bubble, capped near the original lettering's height (measured from the glyphs it clears). A wider closing near the letters clears glyphs that touch the outline. Paint lays tile grain over a smooth local paper color, so aged paper shows no patchwork.
+- yoububl.com is served from the local cluster through the production tunnel (`just tunnel up`) until production exists; `infra/cloudflare` holds the tunnel, routes, and DNS.

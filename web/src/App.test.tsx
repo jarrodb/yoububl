@@ -66,14 +66,10 @@ describe('App shell', () => {
     expect(document.title).toBe('Make | yoububl')
   })
 
-  it('shows the API version in the footer', async () => {
+  it('shows the tagline, not build versions, in the footer', () => {
     renderAt('/')
-    expect(await screen.findByText(/API 0\.1\.0 \(abcdef0\), renderer 1/)).toBeInTheDocument()
-  })
-
-  it('says so when the API is unavailable', async () => {
-    stubVersion(vi.fn().mockRejectedValue(new Error('offline')))
-    renderAt('/')
-    expect(await screen.findByText('API unavailable')).toBeInTheDocument()
+    const footer = screen.getByRole('contentinfo')
+    expect(within(footer).getByText('Old comics, new jokes. Every panel is public domain.')).toBeInTheDocument()
+    expect(within(footer).queryByText(/renderer|API/)).not.toBeInTheDocument()
   })
 })

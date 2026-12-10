@@ -27,6 +27,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
+	"github.com/jarrodb/yoububl/api/internal/legibility"
 	"github.com/jarrodb/yoububl/api/internal/render"
 )
 
@@ -40,13 +41,16 @@ type page struct {
 }
 
 type areaOut struct {
-	Seed     [2]float64        `json:"seed"`
-	Text     string            `json:"text"`
-	Result   render.AreaResult `json:"result"`
-	Residue  float64           `json:"residue"`
-	Solidity float64           `json:"solidity"`
-	TextCov  float64           `json:"text_cover"`
-	Status   string            `json:"status"`
+	Seed      [2]float64        `json:"seed"`
+	Text      string            `json:"text"`
+	Result    render.AreaResult `json:"result"`
+	Residue   float64           `json:"residue"`
+	Solidity  float64           `json:"solidity"`
+	PhoneCap  float64           `json:"phone_cap"` // capital height on a phone, CSS pixels
+	Contrast  float64           `json:"contrast"`  // ink on paper, WCAG ratio
+	Illegible string            `json:"illegible,omitempty"`
+	TextCov   float64           `json:"text_cover"`
+	Status    string            `json:"status"`
 }
 
 type seedArea struct {
@@ -76,15 +80,20 @@ type seedMeme struct {
 }
 
 type panelOut struct {
-	Seed   *seedSource `json:"-"`
-	ID     string      `json:"id"`
-	Page   string      `json:"page"`
-	Rect   [4]int      `json:"rect"`
-	W      int         `json:"w"`
-	H      int         `json:"h"`
-	Millis int64       `json:"ms"`
-	Areas  []areaOut   `json:"areas"`
-	Err    string      `json:"err,omitempty"`
+	Seed *seedSource `json:"-"`
+	// Leftover counts lettering the detector still finds in the cleared
+	// panel: a balloon it missed the first time, or one that did not clear.
+	Leftover int       `json:"leftover"`
+	Missed   int       `json:"missed"`   // text blocks no clean area covers
+	Residual int       `json:"residual"` // lettering left at the edge of a clean area
+	ID       string    `json:"id"`
+	Page     string    `json:"page"`
+	Rect     [4]int    `json:"rect"`
+	W        int       `json:"w"`
+	H        int       `json:"h"`
+	Millis   int64     `json:"ms"`
+	Areas    []areaOut `json:"areas"`
+	Err      string    `json:"err,omitempty"`
 }
 
 type pageOut struct {
@@ -115,6 +124,7 @@ func main() {
 	raw := flag.String("raw", "", "directory of page images named <id>.<ext>")
 	out := flag.String("out", "", "output directory")
 	limit := flag.Int("limit", 0, "pages to process, 0 for all")
+	workers := flag.Int("workers", max(1, runtime.NumCPU()/2), "pages rendered at once; each holds a page and its panels in memory")
 	flag.BoolVar(&strictSeeds, "strict", true, "seed only panels whose every proposed balloon cleared cleanly")
 	curatedPath := flag.String("curated", "", "curated.json: seed only these refs, each with its example memes (one text per balloon)")
 	flag.Parse()
@@ -148,7 +158,7 @@ func main() {
 	results := make([]pageOut, len(pages))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
-	for range max(1, runtime.NumCPU()/2) {
+	for range max(1, *workers) {
 		wg.Go(func() {
 			for i := range jobs {
 				results[i] = process(pages[i], *raw, *out)
@@ -214,10 +224,30 @@ func process(p page, rawDir, out string) pageOut {
 	po.W, po.H = img.Bounds().Dx(), img.Bounds().Dy()
 
 	for k, r := range splitPanels(img) {
-		panel := toRGBA(img.SubImage(r))
+		panel := upscale(toRGBA(img.SubImage(r)))
 		pid := fmt.Sprintf("%s-p%d", p.ID, k+1)
 		pn := panelOut{ID: pid, Page: p.ID, Rect: [4]int{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y}, W: r.Dx(), H: r.Dy()}
 		seeds := detectBalloons(panel)
+		// Lettering the light-region search missed gets a seed of its own.
+		blocks, blockH := textBlocks(panel, 5)
+		for i, bl := range blocks {
+			seen := false
+			for _, c := range seeds {
+				if in := bl.Intersect(c.text); in.Dx()*in.Dy()*2 >= bl.Dx()*bl.Dy() {
+					seen = true
+					break
+				}
+			}
+			if seen {
+				continue
+			}
+			if pt, ok := blockSeed(panel, bl, blockH[i]); ok {
+				seeds = append(seeds, candidate{
+					seed: [2]float64{(float64(pt.X) + 0.5) / float64(panel.Bounds().Dx()), (float64(pt.Y) + 0.5) / float64(panel.Bounds().Dy())},
+					text: bl,
+				})
+			}
+		}
 		if len(seeds) == 0 {
 			po.Panels = append(po.Panels, pn)
 			continue
@@ -241,6 +271,10 @@ func process(p page, rawDir, out string) pageOut {
 				ao.Status = "leak"
 			default:
 				ao.Residue = residue(res.Cleared, res.Masks[i], ao.Result.Paper)
+				ao.PhoneCap = math.Round(legibility.PhoneCap(ao.Result.CapHeight, panel.Bounds().Dx())*10) / 10
+				ao.Contrast, _ = legibility.Contrast(ao.Result.Ink, ao.Result.Paper)
+				ao.Contrast = math.Round(ao.Contrast*10) / 10
+				ao.Illegible = legibility.Check(ao.Result.CapHeight, panel.Bounds().Dx(), ao.Result.Ink, ao.Result.Paper, ao.Result.Overflow)
 				ao.Solidity = solidity(res.Masks[i])
 				mb := res.Masks[i].Bounds()
 				ao.TextCov = math.Round(float64(area(seeds[i].text.Intersect(mb)))/float64(max(1, area(mb)))*1000) / 1000
@@ -258,7 +292,19 @@ func process(p page, rawDir, out string) pageOut {
 			pn.Areas = append(pn.Areas, ao)
 		}
 		writeJPEG(filepath.Join(out, "img", pid+".jpg"), sideBySide(overlay(panel, res, pn.Areas), res.Rendered, 520))
-		pn.Seed = exportSeed(p, pid, panel, pn.Areas, out)
+		// Lettering of the original panel that no cleanly cleared area covers.
+		var clean []*render.Mask
+		for i, a := range pn.Areas {
+			if a.Status == "ok" {
+				clean = append(clean, res.Masks[i])
+			}
+		}
+		pn.Missed = len(uncovered(blocks, clean))
+		pn.Residual = residualLettering(res.Cleared, clean)
+		pn.Leftover = pn.Missed + pn.Residual
+		if pn.Leftover == 0 {
+			pn.Seed = exportSeed(p, pid, panel, pn.Areas, out)
+		}
 		po.Panels = append(po.Panels, pn)
 	}
 	return po
@@ -458,8 +504,10 @@ func exportSeed(p page, pid string, panel *image.RGBA, areas []areaOut, out stri
 			keep = append(keep, seedArea{Seed: a.Seed, Tolerance: a.Result.Tolerance, Paper: a.Result.Paper, Ink: a.Result.Ink})
 		}
 	}
-	// Panels this large are almost always pages the splitter could not cut.
-	if len(keep) == 0 || max(panel.Bounds().Dx(), panel.Bounds().Dy()) > 1600 {
+	// Panels this large are almost always pages the splitter could not cut;
+	// this small, strips too low-resolution to caption.
+	b := panel.Bounds()
+	if len(keep) == 0 || max(b.Dx(), b.Dy()) > maxPanelSide || min(b.Dx(), b.Dy()) < 280 {
 		return nil
 	}
 	ref := unsafeRef.ReplaceAllString(pid, "_")
@@ -499,4 +547,29 @@ func exportSeed(p page, pid string, panel *image.RGBA, areas []areaOut, out stri
 		Image: ref + ".png", Thumb: ref + ".thumb.jpg",
 		Width: panel.Bounds().Dx(), Height: panel.Bounds().Dy(), Areas: keep, Memes: memes,
 	}
+}
+
+// upscaleBelow is the panel size under which panels are doubled before
+// anything else. Scans are often 400 to 600 pixels across and shown wider
+// than that; at their own size, new lettering would be drawn with too few
+// pixels and stretched by the browser. Doubled with Catmull-Rom, the art
+// stays smooth and the lettering is drawn at the size it is shown.
+const upscaleBelow = 900
+
+// maxPanelSide is the longest panel side the seed export takes; doubling
+// never pushes a panel past it.
+const maxPanelSide = 1600
+
+func upscale(p *image.RGBA) *image.RGBA {
+	b := p.Bounds()
+	if b.Dx() >= upscaleBelow || b.Dy() >= upscaleBelow {
+		return p
+	}
+	k := min(2, float64(maxPanelSide)/float64(max(b.Dx(), b.Dy())))
+	if k <= 1 {
+		return p
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, int(float64(b.Dx())*k), int(float64(b.Dy())*k)))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), p, b, xdraw.Src, nil)
+	return dst
 }

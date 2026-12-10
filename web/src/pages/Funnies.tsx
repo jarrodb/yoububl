@@ -1,27 +1,123 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
-import { useMemes } from '../api/memes'
+import { pageLoadSeed, reseed, useMemes } from '../api/memes'
+import type { MemeOrder } from '../api/memes'
 import { creditLine, useSources } from '../api/sources'
 import { EmptyState } from '../shell/EmptyState'
 import { useLoadMore } from '../shell/useLoadMore'
 import { usePageTitle } from '../shell/usePageTitle'
 
+const orders: { value: MemeOrder; label: string }[] = [
+  { value: 'mix', label: 'Mix' },
+  { value: 'new', label: 'New' },
+]
+
 export function Funnies() {
   usePageTitle('Funnies')
-  const { state, more } = useMemes()
+  const [order, setOrder] = useState<MemeOrder>('mix')
+  const [seed, setSeed] = useState(pageLoadSeed)
+  // The heading and order controls stay mounted; only the list resets, so a
+  // keyboard user switching Mix and New keeps focus on the radio group.
+  return (
+    <div className="column">
+      <div className="page-head">
+        <h1>Funnies</h1>
+        <div className="page-actions">
+          <div className="segmented" role="radiogroup" aria-label="Order">
+            {orders.map((o) => (
+              <label key={o.value}>
+                <input
+                  type="radio"
+                  name="order"
+                  value={o.value}
+                  checked={order === o.value}
+                  onChange={() => {
+                    setOrder(o.value)
+                  }}
+                />
+                <span>{o.label}</span>
+              </label>
+            ))}
+          </div>
+          <Link to="/make" className="button button-primary">
+            Make one
+          </Link>
+        </div>
+      </div>
+
+      <MemeList key={`${order}-${String(seed)}`} order={order} seed={seed} />
+      {order === 'mix' && (
+        <ShuffleButton
+          onShuffle={() => {
+            setSeed(reseed())
+            window.scrollTo({ top: 0 })
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+const HIDE_SHUFFLE_KEY = 'yoububl.shuffle.hidden'
+
+function shuffleHidden(): boolean {
+  try {
+    return localStorage.getItem(HIDE_SHUFFLE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A quiet floating button that reshuffles Mix. Faint until hovered or
+ * focused; its x hides it for good on this device.
+ */
+function ShuffleButton({ onShuffle }: { onShuffle: () => void }) {
+  const [hidden, setHidden] = useState(shuffleHidden)
+  if (hidden) return null
+  return (
+    <div className="shuffle">
+      <button type="button" className="shuffle-go" onClick={onShuffle}>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path
+            d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        Shuffle
+      </button>
+      <button
+        type="button"
+        className="shuffle-hide"
+        aria-label="Hide the shuffle button"
+        onClick={() => {
+          try {
+            localStorage.setItem(HIDE_SHUFFLE_KEY, '1')
+          } catch {
+            // Storage blocked: hidden until the next load.
+          }
+          setHidden(true)
+        }}
+      >
+        ×
+      </button>
+    </div>
+  )
+}
+
+function MemeList({ order, seed }: { order: MemeOrder; seed: number }) {
+  const { state, more } = useMemes(order, seed)
   const sentinel = useLoadMore<HTMLDivElement>(
     state.status === 'ready' && state.next !== null && !state.loadingMore,
     more,
   )
 
   return (
-    <div className="column">
-      <div className="page-head">
-        <h1>Funnies</h1>
-        <Link to="/make" className="button button-primary">
-          Make one
-        </Link>
-      </div>
-
+    <>
       {state.status === 'loading' && <p className="status">Loading…</p>}
 
       {state.status === 'error' && (
@@ -58,7 +154,7 @@ export function Funnies() {
           )}
         </div>
       )}
-    </div>
+    </>
   )
 }
 

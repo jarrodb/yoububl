@@ -145,13 +145,21 @@ export type ListMemesData = {
     path?: never;
     query?: {
         /**
-         * A next_cursor from the previous page.
+         * A next_cursor from the previous page, with the same order and seed.
          */
         cursor?: null | string;
         /**
          * Page size, 24 when absent.
          */
         limit?: null | number;
+        /**
+         * new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed.
+         */
+        order?: 'new' | 'mix';
+        /**
+         * Shuffle key for order=mix; the same seed gives the same order. Required with mix.
+         */
+        seed?: null | number;
     };
     url: '/api/v1/memes';
 };

@@ -1,6 +1,11 @@
 package render
 
-import "image"
+import (
+	"cmp"
+	"image"
+	"math"
+	"slices"
+)
 
 // Mask is a binary image the size of the source.
 type Mask struct {
@@ -161,4 +166,111 @@ func fillHoles(m *Mask) *Mask {
 		}
 	}
 	return filled
+}
+
+// solidity is the mask's area over the area of its convex hull, from the
+// leftmost and rightmost pixel of each row. A balloon is close to convex
+// (0.85 and up, tail included); a fill that escaped into the art is not.
+// An empty mask has solidity 0.
+func solidity(m *Mask) float64 {
+	type pt struct{ x, y float64 }
+	var pts []pt
+	n := 0
+	for y := range m.H {
+		l, r := -1, -1
+		row := m.Pix[y*m.W : (y+1)*m.W]
+		for x, v := range row {
+			if v {
+				n++
+				if l < 0 {
+					l = x
+				}
+				r = x
+			}
+		}
+		if l >= 0 {
+			// Pixel corners, so a one-pixel row still has area.
+			pts = append(pts, pt{float64(l), float64(y)}, pt{float64(r + 1), float64(y)},
+				pt{float64(l), float64(y + 1)}, pt{float64(r + 1), float64(y + 1)})
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	slices.SortFunc(pts, func(a, b pt) int {
+		if a.x != b.x {
+			return cmp.Compare(a.x, b.x)
+		}
+		return cmp.Compare(a.y, b.y)
+	})
+	cross := func(o, a, b pt) float64 { return (a.x-o.x)*(b.y-o.y) - (a.y-o.y)*(b.x-o.x) }
+	var hull []pt
+	for _, p := range pts {
+		for len(hull) >= 2 && cross(hull[len(hull)-2], hull[len(hull)-1], p) <= 0 {
+			hull = hull[:len(hull)-1]
+		}
+		hull = append(hull, p)
+	}
+	lower := len(hull) + 1
+	for i := len(pts) - 2; i >= 0; i-- {
+		for len(hull) >= lower && cross(hull[len(hull)-2], hull[len(hull)-1], pts[i]) <= 0 {
+			hull = hull[:len(hull)-1]
+		}
+		hull = append(hull, pts[i])
+	}
+	area := 0.0
+	for i := range len(hull) - 1 {
+		area += hull[i].x*hull[i+1].y - hull[i+1].x*hull[i].y
+	}
+	area = math.Abs(area) / 2
+	if area == 0 {
+		return 0
+	}
+	return float64(n) / area
+}
+
+// letterHeight is the height of the lettering's glyphs: the 75th percentile
+// of the 8-connected components of holes that are glyph-sized (at least 3
+// pixels and under half the area's height). Above the median, so commas,
+// dashes and apostrophes do not pull it under the letters. 0 when there are
+// none.
+func letterHeight(holes *Mask, areaHeight int) float64 {
+	seen := make([]bool, len(holes.Pix))
+	var heights []int
+	var stack []int
+	for i, v := range holes.Pix {
+		if !v || seen[i] {
+			continue
+		}
+		seen[i] = true
+		stack = append(stack[:0], i)
+		top, bottom := i/holes.W, i/holes.W
+		for len(stack) > 0 {
+			p := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			x, y := p%holes.W, p/holes.W
+			top, bottom = min(top, y), max(bottom, y)
+			for dy := -1; dy <= 1; dy++ {
+				for dx := -1; dx <= 1; dx++ {
+					nx, ny := x+dx, y+dy
+					if nx < 0 || ny < 0 || nx >= holes.W || ny >= holes.H {
+						continue
+					}
+					q := ny*holes.W + nx
+					if holes.Pix[q] && !seen[q] {
+						seen[q] = true
+						stack = append(stack, q)
+					}
+				}
+			}
+		}
+		if h := bottom - top + 1; h >= 3 && h*2 < areaHeight {
+			heights = append(heights, h)
+		}
+	}
+	if len(heights) == 0 {
+		return 0
+	}
+	slices.Sort(heights)
+	return float64(heights[len(heights)*3/4])
 }

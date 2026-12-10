@@ -13,6 +13,7 @@ import (
 // MemeStore is what the handlers read memes from. *memes.Repo satisfies it.
 type MemeStore interface {
 	List(ctx context.Context, cursor string, limit int) (memes.Page, error)
+	ListMix(ctx context.Context, seed int64, cursor string, limit int) (memes.Page, error)
 	Get(ctx context.Context, shortID string) (memes.Meme, error)
 }
 
@@ -41,11 +42,18 @@ type MemeSourceRef struct {
 	SourceURL string `json:"source_url" required:"true"`
 }
 
+type listMemesQuery struct {
+	Cursor *string `query:"cursor" description:"A next_cursor from the previous page, with the same order and seed."`
+	Limit  *int    `query:"limit" minimum:"1" maximum:"100" description:"Page size, 24 when absent."`
+	Order  *string `query:"order" enum:"new,mix" description:"new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed."`
+	Seed   *int64  `query:"seed" description:"Shuffle key for order=mix; the same seed gives the same order. Required with mix."`
+}
+
 type memePath struct {
 	ID string `path:"id" pattern:"^[A-Za-z0-9_-]{8}$" description:"Short public ID."`
 }
 
-func (h *handlers) listMemes(ctx context.Context, q listSourcesQuery) (MemeList, error) {
+func (h *handlers) listMemes(ctx context.Context, q listMemesQuery) (MemeList, error) {
 	limit := defaultPageSize
 	if q.Limit != nil {
 		limit = min(max(*q.Limit, 1), maxPageSize)
@@ -54,7 +62,19 @@ func (h *handlers) listMemes(ctx context.Context, q listSourcesQuery) (MemeList,
 	if q.Cursor != nil {
 		cursor = *q.Cursor
 	}
-	page, err := h.memes.List(ctx, cursor, limit)
+	var page memes.Page
+	var err error
+	switch {
+	case q.Order == nil || *q.Order == "new":
+		page, err = h.memes.List(ctx, cursor, limit)
+	case *q.Order == "mix":
+		if q.Seed == nil {
+			return MemeList{}, problem.BadRequest("order=mix needs a seed.")
+		}
+		page, err = h.memes.ListMix(ctx, *q.Seed, cursor, limit)
+	default:
+		return MemeList{}, problem.BadRequest("order is new or mix.")
+	}
 	if errors.Is(err, memes.ErrBadCursor) {
 		return MemeList{}, problem.BadRequest("The cursor is not one this API issued.")
 	}

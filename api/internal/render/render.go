@@ -16,7 +16,7 @@ import (
 )
 
 // Version identifies the pixel output; bump it on any change that alters pixels.
-const Version = "0.1.1"
+const Version = "0.3.0"
 
 // Area is one balloon: a seed point normalized to the image, the fill
 // tolerance in OKLab delta E x 100, and the text to set.
@@ -32,14 +32,17 @@ type Spec struct {
 }
 
 type AreaResult struct {
-	Tolerance float64  `json:"tolerance"`
-	Paper     string   `json:"paper"`
-	Ink       string   `json:"ink"`
-	Noise     float64  `json:"noise"`
-	Flat      bool     `json:"flat"`
-	Leak      bool     `json:"leak"`
-	Pixels    int      `json:"pixels"`
-	Size      float64  `json:"size"`
+	Tolerance float64 `json:"tolerance"`
+	Paper     string  `json:"paper"`
+	Ink       string  `json:"ink"`
+	Noise     float64 `json:"noise"`
+	Flat      bool    `json:"flat"`
+	Leak      bool    `json:"leak"`
+	Pixels    int     `json:"pixels"`
+	Size      float64 `json:"size"`
+	// CapHeight is the lettering's capital height in image pixels: the
+	// measure of how legible the bubble is at a given display width.
+	CapHeight float64  `json:"cap_height"`
 	Lines     []string `json:"lines"`
 	Overflow  bool     `json:"overflow"`
 }
@@ -131,28 +134,23 @@ func (p *Prepared) Letter(texts []string) (*Result, error) {
 	res.Rendered = image.NewRGBA(img.Bounds())
 	copy(res.Rendered.Pix, res.Cleared.Pix)
 
-	// Lettering on a page is one size: every area takes the smallest size
-	// that fits all of them.
+	// Each area takes its own size: the largest that fits, but no larger
+	// than the size at which capitals stand as tall as the original
+	// lettering (matchSlack over it), so a short line does not balloon and a
+	// small neighbour does not shrink everyone else.
 	layouts := make([]layout, len(areas))
-	regions := make([]region, len(areas))
-	size := math.Inf(1)
 	for i, text := range texts {
 		if areas[i].leak {
 			continue
 		}
-		regions[i] = newRegion(areas[i].mask)
-		layouts[i] = fit(t, regions[i], text)
-		if len(layouts[i].lines) > 0 && !layouts[i].overflow {
-			size = math.Min(size, layouts[i].size)
+		reg := newRegion(areas[i].mask)
+		l := fit(t, reg, text)
+		if match := matchSize(t, areas[i].letterH); match > 0 && !l.overflow && l.size > match {
+			if m, ok := layoutAt(t, reg, shapeWords(t, text), match); ok {
+				l = m
+			}
 		}
-	}
-	for i, text := range texts {
-		if areas[i].leak || layouts[i].overflow || math.IsInf(size, 1) {
-			continue
-		}
-		if l, ok := layoutAt(t, regions[i], shapeWords(t, text), size); ok {
-			layouts[i] = l
-		}
+		layouts[i] = l
 	}
 
 	for i := range areas {
@@ -172,8 +170,9 @@ func (p *Prepared) Letter(texts []string) (*Result, error) {
 				x += wd.adv * k
 			}
 		}
+		capPx := l.size * t.capH / t.upem
 		if !c.flat {
-			alpha = soften(alpha, c.noise, mix(seed^uint64(i)^0x5eed))
+			alpha = soften(alpha, c.noise, capPx, mix(seed^uint64(i)^0x5eed))
 		}
 		blend(res.Rendered, alpha, c.ink, c.paper)
 
@@ -181,6 +180,7 @@ func (p *Prepared) Letter(texts []string) (*Result, error) {
 			Tolerance: c.tol,
 			Paper:     hexColor(c.paper), Ink: hexColor(c.ink), Noise: math.Round(c.noise*100) / 100,
 			Flat: c.flat, Leak: c.leak, Pixels: c.mask.Count(), Size: math.Round(l.size*100) / 100, Overflow: l.overflow,
+			CapHeight: math.Round(capPx*100) / 100,
 		}
 		for _, ln := range l.lines {
 			var ws []string
@@ -194,13 +194,42 @@ func (p *Prepared) Letter(texts []string) (*Result, error) {
 	return res, nil
 }
 
-// soften matches scanned lettering: a 3x3 binomial blur, then grain that
-// thins the ink by up to a share set by the paper's noise.
-func soften(a *image.Alpha, noise float64, seed uint64) *image.Alpha {
+// matchSlack lets new lettering run a little larger than the original's
+// capitals: hand lettering's glyph boxes run shorter than a font's caps.
+const matchSlack = 1.15
+
+// matchSize is the em size at which t's capitals are letterH pixels tall,
+// times matchSlack; 0 when letterH is unknown.
+func matchSize(t *typeface, letterH float64) float64 {
+	if letterH <= 0 || t.capH <= 0 {
+		return 0
+	}
+	return math.Max(minSize, letterH*t.upem/t.capH*matchSlack)
+}
+
+const (
+	// softenCap is the cap height, in pixels, from which lettering gets the
+	// scan-matching blur; smaller lettering stays sharp, since a blur of a
+	// pixel or two eats a stroke that size.
+	softenCap = 16.0
+	// maxGrain is the most grain thins the ink, out of 256, reached at a cap
+	// height of grainCap and up.
+	maxGrain = 48
+	grainCap = 24.0
+)
+
+// soften matches scanned lettering without costing legibility: a 3x3
+// binomial blur for lettering at least softenCap tall, then grain that thins
+// the ink by a share set by the paper's noise and scaled down for small
+// lettering.
+func soften(a *image.Alpha, noise, capPx float64, seed uint64) *image.Alpha {
 	w, h := a.Bounds().Dx(), a.Bounds().Dy()
 	out := image.NewAlpha(a.Bounds())
+	if capPx < softenCap {
+		copy(out.Pix, a.Pix)
+	}
 	kern := [3]int{1, 2, 1}
-	for y := 0; y < h; y++ {
+	for y := 0; y < h && capPx >= softenCap; y++ {
 		for x := 0; x < w; x++ {
 			s := 0
 			for dy := -1; dy <= 1; dy++ {
@@ -212,7 +241,7 @@ func soften(a *image.Alpha, noise float64, seed uint64) *image.Alpha {
 			out.Pix[y*out.Stride+x] = uint8(s / 16)
 		}
 	}
-	g := min(int(noise*12), 96) // grain strength out of 256
+	g := int(math.Min(noise*12, maxGrain) * math.Min(1, capPx/grainCap)) // grain strength out of 256
 	for i, v := range out.Pix {
 		if v == 0 {
 			continue
