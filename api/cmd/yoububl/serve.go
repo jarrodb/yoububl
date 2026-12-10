@@ -10,8 +10,11 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/config"
 	"github.com/jarrodb/yoububl/api/internal/db"
 	"github.com/jarrodb/yoububl/api/internal/logging"
+	"github.com/jarrodb/yoububl/api/internal/memes"
 	"github.com/jarrodb/yoububl/api/internal/migrations"
 	"github.com/jarrodb/yoububl/api/internal/server"
+	"github.com/jarrodb/yoububl/api/internal/sources"
+	"github.com/jarrodb/yoububl/api/internal/storage"
 )
 
 func newServe() *cobra.Command {
@@ -36,7 +39,15 @@ func newServe() *cobra.Command {
 				return err
 			}
 
-			h, err := server.New(server.Deps{Log: log, DB: pool})
+			objects, err := storage.New(ctx, cfg.S3)
+			if err != nil {
+				return err
+			}
+			h, err := server.New(server.Deps{
+				Log: log, DB: pool,
+				Sources: sources.New(pool.Pool), Memes: memes.New(pool.Pool), Objects: objects,
+				WasmDir: cfg.WasmDir,
+			})
 			if err != nil {
 				return err
 			}

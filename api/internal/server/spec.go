@@ -50,8 +50,91 @@ func (h *handlers) spec() apispec.Spec {
 			Description: "The running build, and the version of the render package, which identifies the pixels a meme renders to.",
 			Returns:     "The versions.",
 		}, http.StatusOK, h.getVersion),
+
+		apispec.Query(apispec.Op{
+			ID: "listSources", Method: http.MethodGet, Path: "/api/v1/sources", Tag: "sources",
+			Summary:     "List panels",
+			Description: "Approved panels newest first, with their balloons, in cursor pages.",
+			Returns:     "One page of panels.",
+			Responses:   []apispec.Response{badRequest},
+		}, http.StatusOK, h.listSources),
+
+		apispec.Path(apispec.Op{
+			ID: "getSource", Method: http.MethodGet, Path: "/api/v1/sources/{id}", Tag: "sources",
+			Summary:     "Get a panel",
+			Description: "One approved panel and its balloons.",
+			Returns:     "The panel.",
+			Responses:   []apispec.Response{badRequest, notFound},
+		}, http.StatusOK, h.getSource),
+
+		apispec.PathQuery(apispec.Op{
+			ID: "getSourceImage", Method: http.MethodGet, Path: "/api/v1/sources/{id}/image", Tag: "sources",
+			Summary:     "Panel image",
+			Description: "The canonical PNG the renderer reads. The URL in a panel carries its content version (v) and is cached as immutable; an old version answers 404. Without v the response is revalidated on every use.",
+			Returns:     "The image.",
+			BlobType:    "image/png",
+			Responses:   []apispec.Response{badRequest, notFound},
+		}, http.StatusOK, h.getSourceImage),
+
+		apispec.PathQuery(apispec.Op{
+			ID: "getSourceThumb", Method: http.MethodGet, Path: "/api/v1/sources/{id}/thumb", Tag: "sources",
+			Summary:     "Panel preview",
+			Description: "A JPEG preview for lists. The URL in a panel carries its content version (v) and is cached as immutable; an old version answers 404. Without v the response is revalidated on every use.",
+			Returns:     "The preview.",
+			BlobType:    "image/jpeg",
+			Responses:   []apispec.Response{badRequest, notFound},
+		}, http.StatusOK, h.getSourceThumb),
+
+		apispec.Query(apispec.Op{
+			ID: "listMemes", Method: http.MethodGet, Path: "/api/v1/memes", Tag: "memes",
+			Summary:     "List memes",
+			Description: "Published memes newest first (Funnies New), in cursor pages.",
+			Returns:     "One page of memes.",
+			Responses:   []apispec.Response{badRequest},
+		}, http.StatusOK, h.listMemes),
+
+		apispec.Path(apispec.Op{
+			ID: "getMeme", Method: http.MethodGet, Path: "/api/v1/memes/{id}", Tag: "memes",
+			Summary:     "Get a meme",
+			Description: "One published meme and the panel it was made from.",
+			Returns:     "The meme.",
+			Responses:   []apispec.Response{badRequest, memeNotFound},
+		}, http.StatusOK, h.getMeme),
+
+		apispec.PathQuery(apispec.Op{
+			ID: "getMemeImage", Method: http.MethodGet, Path: "/api/v1/memes/{id}/image", Tag: "memes",
+			Summary:     "Meme image",
+			Description: "The rendered PNG. The URL in a meme carries its content version (v) and is cached as immutable; an old version answers 404.",
+			Returns:     "The image.",
+			BlobType:    "image/png",
+			Responses:   []apispec.Response{badRequest, memeNotFound},
+		}, http.StatusOK, h.getMemeImage),
+
+		apispec.Path(apispec.Op{
+			ID: "getRenderer", Method: http.MethodGet, Path: "/api/v1/render/{version}/{file}", Tag: "meta",
+			Summary:     "Renderer for the browser",
+			Description: "The WebAssembly build of the render package, and Go's loader for it. Only the running render version is served. Responses revalidate (ETag), since a toolchain change can alter the files without changing pixels.",
+			Returns:     "The file.",
+			BlobType:    "application/octet-stream",
+			Responses:   []apispec.Response{notFound},
+		}, http.StatusOK, h.getRenderer),
 	}}
 }
+
+var (
+	badRequest = apispec.Response{
+		Status: http.StatusBadRequest, Description: "A parameter is not valid (bad_request).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	memeNotFound = apispec.Response{
+		Status: http.StatusNotFound, Description: "No such meme, or it is not published (not_found).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	notFound = apispec.Response{
+		Status: http.StatusNotFound, Description: "No such panel, or it is not public (not_found).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+)
 
 func docInfo() apispec.DocInfo {
 	return apispec.DocInfo{

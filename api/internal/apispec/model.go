@@ -3,13 +3,18 @@
 // exist undocumented and a documented operation cannot outlive its route.
 //
 // The pattern follows mdm's internal/apispec, trimmed to what the API needs
-// so far: operations without parameters or a body, and no authorization
-// policy. Path, query and body binders and the security schemes arrive with
+// so far: path and query parameters, JSON and binary results, and no
+// authorization policy. Body binders and the security schemes arrive with
 // the first operation that needs them. The document model and schema
 // reflection are swaggest/openapi-go and swaggest/jsonschema-go.
 package apispec
 
-import "context"
+import (
+	"context"
+	"net/http"
+
+	"github.com/swaggest/jsonschema-go"
+)
 
 // Op is one method on one path.
 type Op struct {
@@ -23,9 +28,13 @@ type Op struct {
 	Returns string
 	// Responses beyond the success one the binding adds: refusals and errors.
 	Responses []Response
+	// BlobType is the media type of a Blob result, for the document.
+	BlobType string
 
 	// Set by the binding constructors.
-	run     func(ctx context.Context) (*Result, error)
+	request []any
+	decode  func(r *http.Request) (any, error)
+	run     func(ctx context.Context, request any) (*Result, error)
 	success Response
 }
 
@@ -48,4 +57,17 @@ type Result struct {
 	Status int
 	// Body is written as JSON; nil writes no body.
 	Body any
+	// Blob, when set, is written instead of Body.
+	Blob *Blob
+}
+
+// Binary documents a binary response body.
+type Binary struct{}
+
+// JSONSchema makes Binary a binary string in the document.
+func (Binary) JSONSchema() (jsonschema.Schema, error) {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.String)
+	s.WithFormat("binary")
+	return s, nil
 }

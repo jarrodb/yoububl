@@ -69,9 +69,15 @@ func addOperation(r *openapi31.Reflector, op Op) error {
 	if op.Tag != "" {
 		oc.SetTags(op.Tag)
 	}
+	for _, req := range op.request {
+		oc.AddReqStructure(req)
+	}
 	success := []openapi.ContentOption{openapi.WithHTTPStatus(op.success.Status)}
 	if op.Returns != "" {
 		success = append(success, withDescription(op.Returns))
+	}
+	if op.success.ContentType != "" {
+		success = append(success, openapi.WithContentType(op.success.ContentType))
 	}
 	oc.AddRespStructure(op.success.Body, success...)
 	for _, resp := range op.Responses {

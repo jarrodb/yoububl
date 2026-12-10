@@ -413,6 +413,32 @@ tunnel action="up" *args: _context-guard _ensure-context
         *) echo "usage: just tunnel [up|down] [tofu apply args]"; exit 1 ;;
     esac
 
+# Import a seed bundle (manifest.json, PNGs, previews; written by
+# api/cmd/corpus) into the local cluster's database and bucket. Re-runnable.
+# moto keeps the bucket in memory, so run it again after moto restarts.
+# Load a seed bundle into the local cluster (--prune withdraws panels not in it)
+seed dir *args: _context-guard _ensure-context
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=$(realpath "{{dir}}")
+    test -f "$dir/manifest.json" || { echo "no manifest.json in $dir"; exit 1; }
+    kubectl -n {{namespace}} port-forward svc/db-rw 15432:5432 >/dev/null 2>&1 &
+    pf_db=$!
+    kubectl -n aws port-forward svc/moto 15000:5000 >/dev/null 2>&1 &
+    pf_s3=$!
+    trap 'kill $pf_db $pf_s3 2>/dev/null || true' EXIT
+    for port in 15432 15000; do
+        timeout 30 bash -c "until (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null; do sleep 0.2; done"
+    done
+    password=$(kubectl -n {{namespace}} get secret db-app -o jsonpath='{.data.password}' | base64 -d)
+    user=$(kubectl -n {{namespace}} get secret db-app -o jsonpath='{.data.username}' | base64 -d)
+    dbname=$(kubectl -n {{namespace}} get secret db-app -o jsonpath='{.data.dbname}' | base64 -d)
+    cd api && \
+        YOUBUBL_DATABASE_URL="postgres://$user:$password@127.0.0.1:15432/$dbname?sslmode=require" \
+        YOUBUBL_S3_BUCKET=yoububl-local YOUBUBL_S3_ENDPOINT=http://127.0.0.1:15000 \
+        AWS_REGION=us-east-2 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test \
+        go run ./cmd/yoububl seed {{args}} "$dir"
+
 # Cert ops: extract / trust the local dev CA so *.{{domain_dev}} is trusted by
 # the host without -k. `trust` installs the CA into the host's system trust
 # store (macOS Keychain or Linux update-ca-certificates), or prints the Nix

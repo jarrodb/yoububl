@@ -1,7 +1,7 @@
 // Command yoububl is the yoububl API binary: `yoububl serve` runs the HTTP
 // API, `yoububl work` the job worker, `yoububl migrate` applies schema
-// migrations, `yoububl openapi` writes the OpenAPI document, and `yoububl
-// version` prints build metadata.
+// migrations, `yoububl seed` imports a seed bundle, `yoububl openapi` writes
+// the OpenAPI document, and `yoububl version` prints build metadata.
 package main
 
 import (
@@ -46,6 +46,6 @@ func newRoot() *cobra.Command {
 			return nil
 		},
 	}
-	root.AddCommand(newServe(), newWork(), newMigrate(), newOpenAPI(), newVersion())
+	root.AddCommand(newServe(), newWork(), newMigrate(), newSeed(), newOpenAPI(), newVersion())
 	return root
 }

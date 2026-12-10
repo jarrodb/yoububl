@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router'
+import { Builder } from './pages/Builder'
 import { Funnies } from './pages/Funnies'
 import { Make } from './pages/Make'
 import { NotFound } from './pages/NotFound'
@@ -11,6 +12,7 @@ export function App() {
       <Route element={<Shell />}>
         <Route index element={<Funnies />} />
         <Route path="make" element={<Make />} />
+        <Route path="make/:id" element={<Builder />} />
         <Route path="upload" element={<Upload />} />
         <Route path="*" element={<NotFound />} />
       </Route>

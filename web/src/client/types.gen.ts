@@ -4,9 +4,62 @@ export type ClientOptions = {
     baseUrl: 'https://yoububl.com' | (string & {});
 };
 
+export type AreaView = {
+    id: string;
+    kind: 'speech' | 'thought' | 'caption' | 'free';
+    /**
+     * Reading order within the panel.
+     */
+    order: number;
+    /**
+     * The normalized point the fill starts from: x then y, from 0 to 1.
+     */
+    seed: [
+        number,
+        number
+    ] | null;
+    /**
+     * Fill tolerance, OKLab delta E x 100.
+     */
+    tolerance: number;
+};
+
 export type FieldError = {
     detail: string;
     field: string;
+};
+
+export type MemeList = {
+    items: Array<MemeView> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type MemeSourceRef = {
+    artist: string;
+    circa_year?: null | number;
+    /**
+     * The panel's short ID; make your own at /make/{id}.
+     */
+    id: string;
+    source_url: string;
+    title: string;
+};
+
+export type MemeView = {
+    height: number;
+    /**
+     * Short public ID; the meme's page is /m/{id}.
+     */
+    id: string;
+    /**
+     * Path of the rendered PNG.
+     */
+    image: string;
+    source: MemeSourceRef;
+    width: number;
 };
 
 /**
@@ -28,6 +81,50 @@ export type Problem = {
     type: string;
 };
 
+export type SourceList = {
+    items: Array<SourceView> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type SourceView = {
+    areas: Array<AreaView> | null;
+    artist: string;
+    circa_year?: null | number;
+    /**
+     * Intrinsic height in pixels.
+     */
+    height: number;
+    /**
+     * Short public ID; the panel's page is /make/{id}.
+     */
+    id: string;
+    /**
+     * Path of the canonical image (PNG).
+     */
+    image: string;
+    license?: null | string;
+    rights: 'public_domain' | 'creative_commons' | 'own_work' | 'fair_use';
+    /**
+     * Where the scan came from; empty when unknown.
+     */
+    source_url: string;
+    /**
+     * Path of a JPEG preview at most 480 pixels wide.
+     */
+    thumb: string;
+    /**
+     * The publication or strip and date.
+     */
+    title: string;
+    /**
+     * Intrinsic width in pixels.
+     */
+    width: number;
+};
+
 export type Version = {
     /**
      * The VCS commit the binary was built from.
@@ -42,6 +139,290 @@ export type Version = {
      */
     version: string;
 };
+
+export type ListMemesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/memes';
+};
+
+export type ListMemesErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+};
+
+export type ListMemesError = ListMemesErrors[keyof ListMemesErrors];
+
+export type ListMemesResponses = {
+    /**
+     * One page of memes.
+     */
+    200: MemeList;
+};
+
+export type ListMemesResponse = ListMemesResponses[keyof ListMemesResponses];
+
+export type GetMemeData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/memes/{id}';
+};
+
+export type GetMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+};
+
+export type GetMemeError = GetMemeErrors[keyof GetMemeErrors];
+
+export type GetMemeResponses = {
+    /**
+     * The meme.
+     */
+    200: MemeView;
+};
+
+export type GetMemeResponse = GetMemeResponses[keyof GetMemeResponses];
+
+export type GetMemeImageData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Content version from the image or thumb URL; changes when the image does.
+         */
+        v?: null | string;
+    };
+    url: '/api/v1/memes/{id}/image';
+};
+
+export type GetMemeImageErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+};
+
+export type GetMemeImageError = GetMemeImageErrors[keyof GetMemeImageErrors];
+
+export type GetMemeImageResponses = {
+    /**
+     * The image.
+     */
+    200: Blob | File;
+};
+
+export type GetMemeImageResponse = GetMemeImageResponses[keyof GetMemeImageResponses];
+
+export type GetRendererData = {
+    body?: never;
+    path: {
+        /**
+         * The render package version (see getVersion).
+         */
+        version: string;
+        file: 'render.wasm' | 'wasm_exec.js';
+    };
+    query?: never;
+    url: '/api/v1/render/{version}/{file}';
+};
+
+export type GetRendererErrors = {
+    /**
+     * No such panel, or it is not public (not_found).
+     */
+    404: Problem;
+};
+
+export type GetRendererError = GetRendererErrors[keyof GetRendererErrors];
+
+export type GetRendererResponses = {
+    /**
+     * The file.
+     */
+    200: Blob | File;
+};
+
+export type GetRendererResponse = GetRendererResponses[keyof GetRendererResponses];
+
+export type ListSourcesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/sources';
+};
+
+export type ListSourcesErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+};
+
+export type ListSourcesError = ListSourcesErrors[keyof ListSourcesErrors];
+
+export type ListSourcesResponses = {
+    /**
+     * One page of panels.
+     */
+    200: SourceList;
+};
+
+export type ListSourcesResponse = ListSourcesResponses[keyof ListSourcesResponses];
+
+export type GetSourceData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/sources/{id}';
+};
+
+export type GetSourceErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No such panel, or it is not public (not_found).
+     */
+    404: Problem;
+};
+
+export type GetSourceError = GetSourceErrors[keyof GetSourceErrors];
+
+export type GetSourceResponses = {
+    /**
+     * The panel.
+     */
+    200: SourceView;
+};
+
+export type GetSourceResponse = GetSourceResponses[keyof GetSourceResponses];
+
+export type GetSourceImageData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Content version from the image or thumb URL; changes when the image does.
+         */
+        v?: null | string;
+    };
+    url: '/api/v1/sources/{id}/image';
+};
+
+export type GetSourceImageErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No such panel, or it is not public (not_found).
+     */
+    404: Problem;
+};
+
+export type GetSourceImageError = GetSourceImageErrors[keyof GetSourceImageErrors];
+
+export type GetSourceImageResponses = {
+    /**
+     * The image.
+     */
+    200: Blob | File;
+};
+
+export type GetSourceImageResponse = GetSourceImageResponses[keyof GetSourceImageResponses];
+
+export type GetSourceThumbData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Content version from the image or thumb URL; changes when the image does.
+         */
+        v?: null | string;
+    };
+    url: '/api/v1/sources/{id}/thumb';
+};
+
+export type GetSourceThumbErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No such panel, or it is not public (not_found).
+     */
+    404: Problem;
+};
+
+export type GetSourceThumbError = GetSourceThumbErrors[keyof GetSourceThumbErrors];
+
+export type GetSourceThumbResponses = {
+    /**
+     * The preview.
+     */
+    200: Blob | File;
+};
+
+export type GetSourceThumbResponse = GetSourceThumbResponses[keyof GetSourceThumbResponses];
 
 export type GetVersionData = {
     body?: never;

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, ReadyzData, ReadyzErrors, ReadyzResponses } from './types.gen';
+import type { GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,62 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * List memes
+ *
+ * Published memes newest first (Funnies New), in cursor pages.
+ */
+export const listMemes = <ThrowOnError extends boolean = false>(options?: Options<ListMemesData, ThrowOnError>): RequestResult<ListMemesResponses, ListMemesErrors, ThrowOnError> => (options?.client ?? client).get<ListMemesResponses, ListMemesErrors, ThrowOnError>({ url: '/api/v1/memes', ...options });
+
+/**
+ * Get a meme
+ *
+ * One published meme and the panel it was made from.
+ */
+export const getMeme = <ThrowOnError extends boolean = false>(options: Options<GetMemeData, ThrowOnError>): RequestResult<GetMemeResponses, GetMemeErrors, ThrowOnError> => (options.client ?? client).get<GetMemeResponses, GetMemeErrors, ThrowOnError>({ url: '/api/v1/memes/{id}', ...options });
+
+/**
+ * Meme image
+ *
+ * The rendered PNG. The URL in a meme carries its content version (v) and is cached as immutable; an old version answers 404.
+ */
+export const getMemeImage = <ThrowOnError extends boolean = false>(options: Options<GetMemeImageData, ThrowOnError>): RequestResult<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError> => (options.client ?? client).get<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError>({ url: '/api/v1/memes/{id}/image', ...options });
+
+/**
+ * Renderer for the browser
+ *
+ * The WebAssembly build of the render package, and Go's loader for it. Only the running render version is served. Responses revalidate (ETag), since a toolchain change can alter the files without changing pixels.
+ */
+export const getRenderer = <ThrowOnError extends boolean = false>(options: Options<GetRendererData, ThrowOnError>): RequestResult<GetRendererResponses, GetRendererErrors, ThrowOnError> => (options.client ?? client).get<GetRendererResponses, GetRendererErrors, ThrowOnError>({ url: '/api/v1/render/{version}/{file}', ...options });
+
+/**
+ * List panels
+ *
+ * Approved panels newest first, with their balloons, in cursor pages.
+ */
+export const listSources = <ThrowOnError extends boolean = false>(options?: Options<ListSourcesData, ThrowOnError>): RequestResult<ListSourcesResponses, ListSourcesErrors, ThrowOnError> => (options?.client ?? client).get<ListSourcesResponses, ListSourcesErrors, ThrowOnError>({ url: '/api/v1/sources', ...options });
+
+/**
+ * Get a panel
+ *
+ * One approved panel and its balloons.
+ */
+export const getSource = <ThrowOnError extends boolean = false>(options: Options<GetSourceData, ThrowOnError>): RequestResult<GetSourceResponses, GetSourceErrors, ThrowOnError> => (options.client ?? client).get<GetSourceResponses, GetSourceErrors, ThrowOnError>({ url: '/api/v1/sources/{id}', ...options });
+
+/**
+ * Panel image
+ *
+ * The canonical PNG the renderer reads. The URL in a panel carries its content version (v) and is cached as immutable; an old version answers 404. Without v the response is revalidated on every use.
+ */
+export const getSourceImage = <ThrowOnError extends boolean = false>(options: Options<GetSourceImageData, ThrowOnError>): RequestResult<GetSourceImageResponses, GetSourceImageErrors, ThrowOnError> => (options.client ?? client).get<GetSourceImageResponses, GetSourceImageErrors, ThrowOnError>({ url: '/api/v1/sources/{id}/image', ...options });
+
+/**
+ * Panel preview
+ *
+ * A JPEG preview for lists. The URL in a panel carries its content version (v) and is cached as immutable; an old version answers 404. Without v the response is revalidated on every use.
+ */
+export const getSourceThumb = <ThrowOnError extends boolean = false>(options: Options<GetSourceThumbData, ThrowOnError>): RequestResult<GetSourceThumbResponses, GetSourceThumbErrors, ThrowOnError> => (options.client ?? client).get<GetSourceThumbResponses, GetSourceThumbErrors, ThrowOnError>({ url: '/api/v1/sources/{id}/thumb', ...options });
 
 /**
  * Build and render versions

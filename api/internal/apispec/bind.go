@@ -1,28 +1,173 @@
 package apispec
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
+)
+
+// BindError is a request whose path or query parameters could not be
+// decoded. The server answers it as a 400 problem.
+type BindError struct {
+	Param string
+	Err   error
+}
+
+func (e *BindError) Error() string { return fmt.Sprintf("parameter %s: %v", e.Param, e.Err) }
+
+func (e *BindError) Unwrap() error { return e.Err }
+
+// None marks an absent path or query part in a binding.
+type None struct{}
 
 // NoContent is the result type of an operation that answers with no body.
 type NoContent struct{}
 
-// Get binds an operation with no parameters and no body. The handler's
-// result R is the success body, documented from its type.
+// Blob is a binary result: an image or a WebAssembly module. The writer
+// sets the headers and copies Body, then closes it.
+type Blob struct {
+	ContentType  string
+	Size         int64 // -1 when unknown
+	ETag         string
+	CacheControl string
+	Body         io.ReadCloser
+}
+
+// Get binds an operation with no parameters. The handler's result R is the
+// success body, documented from its type.
 func Get[R any](op Op, status int, h func(ctx context.Context) (R, error)) Op {
+	return bind(op, status, func(ctx context.Context, _ None, _ None) (R, error) { return h(ctx) })
+}
+
+// Query binds query parameters Q (fields tagged query:"name").
+func Query[Q, R any](op Op, status int, h func(ctx context.Context, q Q) (R, error)) Op {
+	return bind(op, status, func(ctx context.Context, _ None, q Q) (R, error) { return h(ctx, q) })
+}
+
+// Path binds path parameters P (fields tagged path:"name").
+func Path[P, R any](op Op, status int, h func(ctx context.Context, p P) (R, error)) Op {
+	return bind(op, status, func(ctx context.Context, p P, _ None) (R, error) { return h(ctx, p) })
+}
+
+// PathQuery binds path parameters P and query parameters Q.
+func PathQuery[P, Q, R any](op Op, status int, h func(ctx context.Context, p P, q Q) (R, error)) Op {
+	return bind(op, status, h)
+}
+
+type request[P, Q any] struct {
+	path  P
+	query Q
+}
+
+func bind[P, Q, R any](op Op, status int, h func(context.Context, P, Q) (R, error)) Op {
+	var p P
+	var q Q
 	var res R
-	_, noContent := any(res).(NoContent)
-	op.success = Response{Status: status, Body: res}
-	if noContent {
-		op.success.Body = nil
+	for _, v := range []any{p, q} {
+		if _, none := v.(None); !none {
+			op.request = append(op.request, v)
+		}
 	}
-	op.run = func(ctx context.Context) (*Result, error) {
-		out, err := h(ctx)
+	_, noContent := any(res).(NoContent)
+	_, blob := any(res).(Blob)
+	op.success = Response{Status: status, Body: res}
+	switch {
+	case noContent:
+		op.success.Body = nil
+	case blob:
+		op.success.Body = Binary{}
+		op.success.ContentType = op.BlobType
+	}
+	op.decode = func(r *http.Request) (any, error) {
+		var req request[P, Q]
+		if err := bindPath(r, &req.path); err != nil {
+			return nil, err
+		}
+		if err := bindQuery(r, &req.query); err != nil {
+			return nil, err
+		}
+		return req, nil
+	}
+	op.run = func(ctx context.Context, in any) (*Result, error) {
+		req, ok := in.(request[P, Q])
+		if !ok {
+			return nil, fmt.Errorf("apispec: %s: unexpected request %T", op.ID, in)
+		}
+		out, err := h(ctx, req.path, req.query)
 		if err != nil {
 			return nil, err
 		}
 		if noContent {
 			return &Result{Status: status}, nil
 		}
+		if b, ok := any(out).(Blob); ok {
+			return &Result{Status: status, Blob: &b}, nil
+		}
 		return &Result{Status: status, Body: out}, nil
 	}
 	return op
+}
+
+// bindPath fills fields tagged path:"name" from chi's URL parameters.
+func bindPath(r *http.Request, dst any) error {
+	return eachField(dst, "path", func(name string, field reflect.Value) error {
+		raw := chi.URLParam(r, name)
+		if err := runtime.BindStyledParameterWithOptions("simple", name, raw, field.Addr().Interface(),
+			runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true,
+				ValueIsUnescaped: r.URL.RawPath == ""}); err != nil {
+			return &BindError{Param: name, Err: err}
+		}
+		return nil
+	})
+}
+
+// bindQuery fills fields tagged query:"name" (form style, exploded). A
+// pointer or slice field is optional.
+func bindQuery(r *http.Request, dst any) error {
+	q := r.URL.Query()
+	return eachField(dst, "query", func(name string, field reflect.Value) error {
+		required := field.Kind() != reflect.Pointer && field.Kind() != reflect.Slice
+		if err := runtime.BindQueryParameterWithOptions("form", true, required, name, q, field.Addr().Interface(),
+			runtime.BindQueryParameterOptions{Type: "string"}); err != nil {
+			return &BindError{Param: name, Err: err}
+		}
+		return nil
+	})
+}
+
+func eachField(dst any, tag string, fn func(name string, field reflect.Value) error) error {
+	v := reflect.ValueOf(dst).Elem()
+	if v.Kind() != reflect.Struct {
+		return nil
+	}
+	t := v.Type()
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get(tag), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		if err := fn(name, v.Field(i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// eachTag calls fn with the name of every field of v's struct type tagged tag.
+func eachTag(v any, tag string, fn func(name string)) {
+	t := reflect.TypeOf(v)
+	if t == nil || t.Kind() != reflect.Struct {
+		return
+	}
+	for i := range t.NumField() {
+		if name, _, _ := strings.Cut(t.Field(i).Tag.Get(tag), ","); name != "" && name != "-" {
+			fn(name)
+		}
+	}
 }

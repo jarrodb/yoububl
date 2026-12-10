@@ -62,13 +62,36 @@ func defaultFont() (*font.Font, error) {
 	return fontVal, fontErr
 }
 
+// Prepared is a panel with its areas cleared, ready to letter any number of
+// times. The browser builder prepares once per panel and letters on every
+// keystroke.
+type Prepared struct {
+	t       *typeface
+	img     *image.RGBA
+	cleared *image.RGBA
+	areas   []cleared
+	seed    uint64
+}
+
 // Render clears every area of src and sets its text.
 func Render(src image.Image, spec Spec) (*Result, error) {
+	p, err := Prepare(src, spec)
+	if err != nil {
+		return nil, err
+	}
+	texts := make([]string, len(spec.Areas))
+	for i, a := range spec.Areas {
+		texts[i] = a.Text
+	}
+	return p.Letter(texts)
+}
+
+// Prepare clears every area of src. Area text is ignored.
+func Prepare(src image.Image, spec Spec) (*Prepared, error) {
 	f, err := defaultFont()
 	if err != nil {
 		return nil, fmt.Errorf("load font: %w", err)
 	}
-	t := newTypeface(f)
 	b := src.Bounds()
 	img := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(img, img.Bounds(), src, b.Min, draw.Src)
@@ -78,19 +101,30 @@ func Render(src image.Image, spec Spec) (*Result, error) {
 		labs[i] = toLab(img.Pix[i*4], img.Pix[i*4+1], img.Pix[i*4+2])
 	}
 
-	seed := sourceSeed(spec.SourceID)
-	res := &Result{Cleared: image.NewRGBA(img.Bounds())}
-	copy(res.Cleared.Pix, img.Pix)
-	areas := make([]cleared, len(spec.Areas))
+	p := &Prepared{t: newTypeface(f), img: img, seed: sourceSeed(spec.SourceID), cleared: image.NewRGBA(img.Bounds())}
+	copy(p.cleared.Pix, img.Pix)
+	p.areas = make([]cleared, len(spec.Areas))
 	for i, a := range spec.Areas {
-		p := image.Pt(int(a.Seed[0]*float64(w)), int(a.Seed[1]*float64(h)))
-		if !p.In(img.Bounds()) {
+		pt := image.Pt(int(a.Seed[0]*float64(w)), int(a.Seed[1]*float64(h)))
+		if !pt.In(img.Bounds()) {
 			return nil, fmt.Errorf("area %d: seed outside image", i)
 		}
-		areas[i] = clearArea(img, labs, p, a.Tolerance)
-		if !areas[i].leak {
-			areas[i].paint(res.Cleared, img, mix(seed^uint64(i)))
+		p.areas[i] = clearArea(img, labs, pt, a.Tolerance)
+		if !p.areas[i].leak {
+			p.areas[i].paint(p.cleared, img, mix(p.seed^uint64(i)))
 		}
+	}
+	return p, nil
+}
+
+// Letter sets texts, one per area in order, into the cleared panel.
+func (p *Prepared) Letter(texts []string) (*Result, error) {
+	if len(texts) != len(p.areas) {
+		return nil, fmt.Errorf("letter: %d texts for %d areas", len(texts), len(p.areas))
+	}
+	t, img, areas, seed := p.t, p.img, p.areas, p.seed
+	res := &Result{Cleared: p.cleared}
+	for i := range areas {
 		res.Masks = append(res.Masks, areas[i].mask)
 	}
 
@@ -99,29 +133,29 @@ func Render(src image.Image, spec Spec) (*Result, error) {
 
 	// Lettering on a page is one size: every area takes the smallest size
 	// that fits all of them.
-	layouts := make([]layout, len(spec.Areas))
-	regions := make([]region, len(spec.Areas))
+	layouts := make([]layout, len(areas))
+	regions := make([]region, len(areas))
 	size := math.Inf(1)
-	for i, a := range spec.Areas {
+	for i, text := range texts {
 		if areas[i].leak {
 			continue
 		}
 		regions[i] = newRegion(areas[i].mask)
-		layouts[i] = fit(t, regions[i], a.Text)
+		layouts[i] = fit(t, regions[i], text)
 		if len(layouts[i].lines) > 0 && !layouts[i].overflow {
 			size = math.Min(size, layouts[i].size)
 		}
 	}
-	for i, a := range spec.Areas {
+	for i, text := range texts {
 		if areas[i].leak || layouts[i].overflow || math.IsInf(size, 1) {
 			continue
 		}
-		if l, ok := layoutAt(t, regions[i], shapeWords(t, a.Text), size); ok {
+		if l, ok := layoutAt(t, regions[i], shapeWords(t, text), size); ok {
 			layouts[i] = l
 		}
 	}
 
-	for i := range spec.Areas {
+	for i := range areas {
 		c := &areas[i]
 		l := layouts[i]
 		alpha := image.NewAlpha(img.Bounds())

@@ -41,6 +41,8 @@ export default defineConfig({
       },
     },
   },
+  // Module workers in the build as in the dev server (render.worker.ts).
+  worker: { format: 'es' },
   build: {
     target: 'es2022',
     sourcemap: false,

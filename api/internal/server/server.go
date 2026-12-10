@@ -34,7 +34,12 @@ type Pinger interface {
 type Deps struct {
 	Log *slog.Logger
 	// DB backs /readyz.
-	DB Pinger
+	DB      Pinger
+	Sources SourceStore
+	Memes   MemeStore
+	Objects ObjectStore
+	// WasmDir holds render.wasm and wasm_exec.js; empty serves neither.
+	WasmDir string
 }
 
 // New builds the handler: every operation of the spec behind the request id,
@@ -52,7 +57,7 @@ func New(d Deps) (http.Handler, error) {
 		problem.Write(w, problem.MethodNotAllowed().WithInstance(instance(r.Context())))
 	})
 
-	h := &handlers{log: d.Log, db: d.DB}
+	h := &handlers{log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, objects: d.Objects, wasmDir: d.WasmDir}
 	if err := apispec.Mount(r, h.spec(), apispec.MountOptions{WriteError: writeError(d.Log)}); err != nil {
 		return nil, err
 	}
@@ -68,7 +73,11 @@ func instance(ctx context.Context) string {
 func writeError(log *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		var p *problem.Problem
-		if !errors.As(err, &p) {
+		var be *apispec.BindError
+		if errors.As(err, &be) {
+			p = problem.BadRequest(fmt.Sprintf("The %s parameter is not valid.", be.Param))
+		}
+		if p == nil && !errors.As(err, &p) {
 			log.ErrorContext(r.Context(), "request failed", "error", err, "request_id", chimw.GetReqID(r.Context()))
 			p = problem.Internal()
 		}

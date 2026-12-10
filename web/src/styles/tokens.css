@@ -19,6 +19,7 @@
   --accent-on: #ffffff;
   --accent-text: #006ce2;
   --accent-wash: oklch(0.95 0.03 255);
+  --danger: oklch(0.55 0.19 27);
 
   --text-title: 1.375rem;
   --text-body: 0.9375rem;

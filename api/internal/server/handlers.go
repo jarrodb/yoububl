@@ -16,8 +16,12 @@ import (
 const pingTimeout = 2 * time.Second
 
 type handlers struct {
-	log *slog.Logger
-	db  Pinger
+	log     *slog.Logger
+	db      Pinger
+	sources SourceStore
+	memes   MemeStore
+	objects ObjectStore
+	wasmDir string
 }
 
 // Version is the running build.

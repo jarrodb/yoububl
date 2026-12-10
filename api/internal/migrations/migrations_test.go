@@ -33,7 +33,7 @@ func TestUpDownUp(t *testing.T) {
 
 	n, err := migrations.Up(ctx, sqlDB)
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
+	assert.Equal(t, 3, n)
 	assert.True(t, citext())
 
 	n, err = migrations.Up(ctx, sqlDB)
@@ -48,7 +48,7 @@ func TestUpDownUp(t *testing.T) {
 
 	n, err = migrations.Up(ctx, sqlDB)
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
+	assert.Equal(t, 3, n)
 }
 
 func TestCheckCurrent(t *testing.T) {

@@ -47,7 +47,7 @@ cat > /tmp/config/config.json <<JSON
 }
 JSON
 
-csp="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' $auth; frame-src $auth; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+csp="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' $auth; frame-src $auth; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 cat > /tmp/config/security-headers.conf <<EOF2
 add_header Content-Security-Policy "$csp" always;
 add_header Strict-Transport-Security "max-age=31536000" always;

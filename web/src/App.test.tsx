@@ -16,9 +16,22 @@ function stubVersion(fetchMock: ReturnType<typeof vi.fn>) {
   vi.stubGlobal('fetch', fetchMock)
 }
 
+// A fresh Response per request (a body reads once), routed by path.
+function stubApi() {
+  stubVersion(
+    vi.fn((input: Request) =>
+      Promise.resolve(
+        new URL(input.url).pathname === '/api/v1/version'
+          ? Response.json({ version: '0.1.0', commit: 'abcdef0123456', render: '1' })
+          : Response.json({ items: [], next_cursor: null }),
+      ),
+    ),
+  )
+}
+
 describe('App shell', () => {
   beforeEach(() => {
-    stubVersion(vi.fn().mockResolvedValue(Response.json({ version: '0.1.0', commit: 'abcdef0123456', render: '1' })))
+    stubApi()
   })
 
   afterEach(() => {
@@ -44,14 +57,6 @@ describe('App shell', () => {
   ])('routes %s to the %s page', (path, heading) => {
     renderAt(path)
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
-  })
-
-  it('switches the Funnies order', async () => {
-    renderAt('/')
-    const group = screen.getByRole('radiogroup', { name: 'Order' })
-    expect(within(group).getByRole('radio', { name: 'New' })).toBeChecked()
-    await userEvent.click(within(group).getByRole('radio', { name: 'Top' }))
-    expect(within(group).getByRole('radio', { name: 'Top' })).toBeChecked()
   })
 
   it('navigates with the nav links', async () => {

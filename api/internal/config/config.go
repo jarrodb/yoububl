@@ -29,6 +29,10 @@ type Config struct {
 	LogLevel    string
 	Auth        Auth
 	S3          S3
+	// WasmDir holds the renderer's WebAssembly build the API serves to
+	// browsers (render.wasm, wasm_exec.js). The image sets it; empty
+	// serves neither.
+	WasmDir string
 }
 
 // Auth is the token verification setting.
@@ -70,6 +74,7 @@ func Load(getenv Getenv) (*Config, error) {
 		LogLevel:    get("LOG_LEVEL"),
 		Auth:        Auth{Issuer: get("AUTH_ISSUER"), Audience: get("AUTH_AUDIENCE")},
 		S3:          S3{Bucket: get("S3_BUCKET"), Endpoint: get("S3_ENDPOINT")},
+		WasmDir:     get("WASM_DIR"),
 	}
 
 	var errs []error
