@@ -15,6 +15,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// SchemeBearer names the bearer token security scheme in the document.
+const SchemeBearer = "bearerAuth"
+
 // DocInfo is the document-level text.
 type DocInfo struct {
 	Title       string
@@ -44,6 +47,13 @@ func (s Spec) Document(info DocInfo) (*openapi31.Spec, error) {
 		doc.Servers = append(doc.Servers, openapi31.Server{URL: url})
 	}
 
+	doc.ComponentsEns().WithSecuritySchemes(map[string]openapi31.SecuritySchemeOrReference{
+		SchemeBearer: {SecurityScheme: &openapi31.SecurityScheme{
+			Description: ptr("The access token from the sign-in provider, as Authorization: Bearer <token>. Operations without it work anonymously."),
+			HTTPBearer:  &openapi31.SecuritySchemeHTTPBearer{Scheme: "bearer", BearerFormat: ptr("JWT")},
+		}},
+	})
+
 	ops := slices.Clone(s.Ops)
 	slices.SortFunc(ops, func(a, b Op) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Method, b.Method))
@@ -71,6 +81,12 @@ func addOperation(r *openapi31.Reflector, op Op) error {
 	}
 	for _, req := range op.request {
 		oc.AddReqStructure(req)
+	}
+	if op.body != nil {
+		oc.AddReqStructure(op.body, requiredBody)
+	}
+	if op.Bearer {
+		oc.AddSecurity(SchemeBearer)
 	}
 	success := []openapi.ContentOption{openapi.WithHTTPStatus(op.success.Status)}
 	if op.Returns != "" {
@@ -155,3 +171,15 @@ func omittedNotNull(p jsonschema.InterceptNullabilityParams) {
 		p.Schema.RemoveType(jsonschema.Null)
 	}
 }
+
+// requiredBody marks the request body required: the decoder refuses a
+// request without one.
+func requiredBody(cu *openapi.ContentUnit) {
+	cu.Customize = func(cor openapi.ContentOrReference) {
+		if body, ok := cor.(*openapi31.RequestBodyOrReference); ok && body.RequestBody != nil {
+			body.RequestBody.Required = ptr(true)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

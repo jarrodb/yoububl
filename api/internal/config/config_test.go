@@ -97,3 +97,30 @@ func TestLoad(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthRequire(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		auth    config.Auth
+		wantErr []string
+	}{
+		{name: "both set", auth: config.Auth{Issuer: "https://auth.yoububl.test/", Audience: "https://yoububl.test/api"}},
+		{name: "neither", wantErr: []string{"YOUBUBL_AUTH_ISSUER is required", "YOUBUBL_AUTH_AUDIENCE is required"}},
+		{name: "no audience", auth: config.Auth{Issuer: "https://auth.yoububl.test/"}, wantErr: []string{"YOUBUBL_AUTH_AUDIENCE is required"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.auth.Require()
+			if len(tt.wantErr) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			for _, msg := range tt.wantErr {
+				assert.ErrorContains(t, err, msg)
+			}
+		})
+	}
+}

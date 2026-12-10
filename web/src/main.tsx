@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { App } from './App'
+import { AuthProvider } from './auth/AuthProvider'
 import { loadConfig } from './config'
 import { ConfigContext } from './config-context'
 import './styles/tokens.css'
@@ -17,7 +18,9 @@ try {
     <StrictMode>
       <ConfigContext value={config}>
         <BrowserRouter>
-          <App />
+          <AuthProvider>
+            <App />
+          </AuthProvider>
         </BrowserRouter>
       </ConfigContext>
     </StrictMode>,

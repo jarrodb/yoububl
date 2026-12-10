@@ -71,6 +71,16 @@ func TestCommandsNeedDatabaseURL(t *testing.T) {
 	}
 }
 
+func TestServeNeedsAuth(t *testing.T) {
+	t.Setenv("YOUBUBL_DATABASE_URL", "postgres://unused@localhost/unused")
+	t.Setenv("YOUBUBL_AUTH_ISSUER", "")
+	t.Setenv("YOUBUBL_AUTH_AUDIENCE", "")
+
+	_, err := execute(t, "serve")
+	assert.ErrorContains(t, err, "YOUBUBL_AUTH_ISSUER is required")
+	assert.ErrorContains(t, err, "YOUBUBL_AUTH_AUDIENCE is required")
+}
+
 func TestBadLogLevel(t *testing.T) {
 	t.Setenv("YOUBUBL_LOG_LEVEL", "loud")
 
@@ -100,6 +110,8 @@ func TestMigrate(t *testing.T) {
 func TestWorkRefusesAheadDatabase(t *testing.T) {
 	url := testdb.NewURL(t, true)
 	t.Setenv("YOUBUBL_DATABASE_URL", url)
+	t.Setenv("YOUBUBL_AUTH_ISSUER", "https://auth.yoububl.test/")
+	t.Setenv("YOUBUBL_AUTH_AUDIENCE", "https://yoububl.test/api")
 
 	pool, err := db.New(context.Background(), url)
 	require.NoError(t, err)

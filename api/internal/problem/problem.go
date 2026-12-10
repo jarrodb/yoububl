@@ -64,6 +64,22 @@ func BadRequest(detail string) *Problem {
 	return New(http.StatusBadRequest, "bad_request", "Bad Request", detail)
 }
 
+// Unauthorized is the 401 for a request that needs a signed-in user and has
+// none, or whose token is not valid.
+func Unauthorized() *Problem {
+	return New(http.StatusUnauthorized, "unauthorized", "Unauthorized", "The request's access token is missing or invalid.")
+}
+
+// Forbidden is the 403 for a signed-in user who may not do this.
+func Forbidden(code, detail string) *Problem {
+	return New(http.StatusForbidden, code, "Forbidden", detail)
+}
+
+// Conflict is the 409 for a request the current state refuses.
+func Conflict(code, detail string) *Problem {
+	return New(http.StatusConflict, code, "Conflict", detail)
+}
+
 // NotFound is the 404 for a path no route serves.
 func NotFound() *Problem {
 	return New(http.StatusNotFound, "not_found", "Not Found", "The requested resource could not be found.")
@@ -92,8 +108,15 @@ func Instance(requestID string) string {
 	return "urn:request:" + requestID
 }
 
-// Write serializes p with p.Status as the HTTP status.
+// BearerChallenge is the WWW-Authenticate value of a 401 (RFC 6750).
+const BearerChallenge = `Bearer realm="yoububl"` //nolint:gosec // an RFC 6750 header value, not a credential
+
+// Write serializes p with p.Status as the HTTP status. A 401 carries a
+// Bearer challenge unless the caller already set one.
 func Write(w http.ResponseWriter, p *Problem) {
+	if p.Status == http.StatusUnauthorized && w.Header().Get("WWW-Authenticate") == "" {
+		w.Header().Set("WWW-Authenticate", BearerChallenge)
+	}
 	w.Header().Set("Content-Type", ContentType)
 	w.WriteHeader(p.Status)
 	_ = json.NewEncoder(w).Encode(p)

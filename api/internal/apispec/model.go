@@ -3,10 +3,10 @@
 // exist undocumented and a documented operation cannot outlive its route.
 //
 // The pattern follows mdm's internal/apispec, trimmed to what the API needs
-// so far: path and query parameters, JSON and binary results, and no
-// authorization policy. Body binders and the security schemes arrive with
-// the first operation that needs them. The document model and schema
-// reflection are swaggest/openapi-go and swaggest/jsonschema-go.
+// so far: path and query parameters, a JSON body, JSON and binary results,
+// and the bearer scheme as documentation only: the handler demands the
+// user (internal/auth). The document model and schema reflection are
+// swaggest/openapi-go and swaggest/jsonschema-go.
 package apispec
 
 import (
@@ -30,10 +30,14 @@ type Op struct {
 	Responses []Response
 	// BlobType is the media type of a Blob result, for the document.
 	BlobType string
+	// Bearer documents that the operation takes the bearer token. It does
+	// not enforce it: the handler demands the user (auth.RequireUser).
+	Bearer bool
 
 	// Set by the binding constructors.
 	request []any
-	decode  func(r *http.Request) (any, error)
+	body    any
+	decode  func(w http.ResponseWriter, r *http.Request) (any, error)
 	run     func(ctx context.Context, request any) (*Result, error)
 	success Response
 }

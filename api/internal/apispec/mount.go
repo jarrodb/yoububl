@@ -33,7 +33,7 @@ func Mount(router chi.Router, s Spec, opts MountOptions) error {
 
 func handler(op Op, opts MountOptions) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		req, err := op.decode(r)
+		req, err := op.decode(w, r)
 		if err != nil {
 			opts.WriteError(w, r, err)
 			return

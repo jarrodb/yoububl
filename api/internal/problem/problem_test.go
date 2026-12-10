@@ -25,6 +25,9 @@ func TestWrite(t *testing.T) {
 		{name: "internal", p: problem.Internal(), wantCode: "internal_error"},
 		{name: "unavailable", p: problem.Unavailable("not_ready", "db"), wantCode: "not_ready"},
 		{name: "bad request", p: problem.BadRequest("x"), wantCode: "bad_request"},
+		{name: "unauthorized", p: problem.Unauthorized(), wantCode: "unauthorized"},
+		{name: "forbidden", p: problem.Forbidden("suspended", "x"), wantCode: "suspended"},
+		{name: "conflict", p: problem.Conflict("handle_taken", "x"), wantCode: "handle_taken"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,4 +57,21 @@ func TestWithCopies(t *testing.T) {
 	withErrs := base.WithErrors(problem.FieldError{Field: "a", Detail: "b"})
 	assert.Empty(t, base.Errors, "the receiver is not mutated")
 	assert.Len(t, withErrs.Errors, 1)
+}
+
+func TestWriteChallenge(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	problem.Write(rec, problem.Unauthorized())
+	assert.Equal(t, problem.BearerChallenge, rec.Header().Get("WWW-Authenticate"))
+
+	rec = httptest.NewRecorder()
+	rec.Header().Set("WWW-Authenticate", "custom")
+	problem.Write(rec, problem.Unauthorized())
+	assert.Equal(t, "custom", rec.Header().Get("WWW-Authenticate"), "a challenge the caller set stays")
+
+	rec = httptest.NewRecorder()
+	problem.Write(rec, problem.NotFound())
+	assert.Empty(t, rec.Header().Get("WWW-Authenticate"))
 }

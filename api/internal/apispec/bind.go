@@ -2,6 +2,8 @@ package apispec
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,8 +14,14 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// BindError is a request whose path or query parameters could not be
-// decoded. The server answers it as a 400 problem.
+// BodyParam is the BindError.Param of a request body that could not be decoded.
+const BodyParam = "body"
+
+// maxBodyBytes bounds a JSON request body.
+const maxBodyBytes = 1 << 20
+
+// BindError is a request whose path or query parameters, or body, could not
+// be decoded. The server answers it as a 400 problem.
 type BindError struct {
 	Param string
 	Err   error
@@ -42,37 +50,48 @@ type Blob struct {
 // Get binds an operation with no parameters. The handler's result R is the
 // success body, documented from its type.
 func Get[R any](op Op, status int, h func(ctx context.Context) (R, error)) Op {
-	return bind(op, status, func(ctx context.Context, _ None, _ None) (R, error) { return h(ctx) })
+	return bind(op, status, func(ctx context.Context, _ None, _ None, _ None) (R, error) { return h(ctx) })
+}
+
+// Body binds a JSON request body B. Unknown fields are ignored; an empty
+// body is a BindError.
+func Body[B, R any](op Op, status int, h func(ctx context.Context, b B) (R, error)) Op {
+	return bind(op, status, func(ctx context.Context, _ None, _ None, b B) (R, error) { return h(ctx, b) })
 }
 
 // Query binds query parameters Q (fields tagged query:"name").
 func Query[Q, R any](op Op, status int, h func(ctx context.Context, q Q) (R, error)) Op {
-	return bind(op, status, func(ctx context.Context, _ None, q Q) (R, error) { return h(ctx, q) })
+	return bind(op, status, func(ctx context.Context, _ None, q Q, _ None) (R, error) { return h(ctx, q) })
 }
 
 // Path binds path parameters P (fields tagged path:"name").
 func Path[P, R any](op Op, status int, h func(ctx context.Context, p P) (R, error)) Op {
-	return bind(op, status, func(ctx context.Context, p P, _ None) (R, error) { return h(ctx, p) })
+	return bind(op, status, func(ctx context.Context, p P, _ None, _ None) (R, error) { return h(ctx, p) })
 }
 
 // PathQuery binds path parameters P and query parameters Q.
 func PathQuery[P, Q, R any](op Op, status int, h func(ctx context.Context, p P, q Q) (R, error)) Op {
-	return bind(op, status, h)
+	return bind(op, status, func(ctx context.Context, p P, q Q, _ None) (R, error) { return h(ctx, p, q) })
 }
 
-type request[P, Q any] struct {
+type request[P, Q, B any] struct {
 	path  P
 	query Q
+	body  B
 }
 
-func bind[P, Q, R any](op Op, status int, h func(context.Context, P, Q) (R, error)) Op {
+func bind[P, Q, B, R any](op Op, status int, h func(context.Context, P, Q, B) (R, error)) Op {
 	var p P
 	var q Q
+	var b B
 	var res R
 	for _, v := range []any{p, q} {
 		if _, none := v.(None); !none {
 			op.request = append(op.request, v)
 		}
+	}
+	if _, none := any(b).(None); !none {
+		op.body = b
 	}
 	_, noContent := any(res).(NoContent)
 	_, blob := any(res).(Blob)
@@ -84,22 +103,27 @@ func bind[P, Q, R any](op Op, status int, h func(context.Context, P, Q) (R, erro
 		op.success.Body = Binary{}
 		op.success.ContentType = op.BlobType
 	}
-	op.decode = func(r *http.Request) (any, error) {
-		var req request[P, Q]
+	op.decode = func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req request[P, Q, B]
 		if err := bindPath(r, &req.path); err != nil {
 			return nil, err
 		}
 		if err := bindQuery(r, &req.query); err != nil {
 			return nil, err
 		}
+		if op.body != nil {
+			if err := bindBody(w, r, &req.body); err != nil {
+				return nil, err
+			}
+		}
 		return req, nil
 	}
 	op.run = func(ctx context.Context, in any) (*Result, error) {
-		req, ok := in.(request[P, Q])
+		req, ok := in.(request[P, Q, B])
 		if !ok {
 			return nil, fmt.Errorf("apispec: %s: unexpected request %T", op.ID, in)
 		}
-		out, err := h(ctx, req.path, req.query)
+		out, err := h(ctx, req.path, req.query, req.body)
 		if err != nil {
 			return nil, err
 		}
@@ -112,6 +136,22 @@ func bind[P, Q, R any](op Op, status int, h func(context.Context, P, Q) (R, erro
 		return &Result{Status: status, Body: out}, nil
 	}
 	return op
+}
+
+// bindBody decodes the JSON request body into dst, at most maxBodyBytes of it.
+func bindBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			err = errors.New("the request body is empty")
+		}
+		return &BindError{Param: BodyParam, Err: err}
+	}
+	// One JSON value only: trailing data, even whitespace-separated JSON, is refused.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return &BindError{Param: BodyParam, Err: errors.New("the request body holds data after the JSON value")}
+	}
+	return nil
 }
 
 // bindPath fills fields tagged path:"name" from chi's URL parameters.

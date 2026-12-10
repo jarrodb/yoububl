@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 
 	"github.com/jarrodb/yoububl/api/internal/apispec"
+	"github.com/jarrodb/yoububl/api/internal/auth"
 	"github.com/jarrodb/yoububl/api/internal/problem"
 )
 
@@ -38,6 +40,10 @@ type Deps struct {
 	Sources SourceStore
 	Memes   MemeStore
 	Objects ObjectStore
+	Users   UserStore
+	// Validator checks bearer tokens. Nil serves every request anonymously;
+	// set it with Users.
+	Validator auth.Validator
 	// WasmDir holds render.wasm and wasm_exec.js; empty serves neither.
 	WasmDir string
 }
@@ -57,11 +63,47 @@ func New(d Deps) (http.Handler, error) {
 		problem.Write(w, problem.MethodNotAllowed().WithInstance(instance(r.Context())))
 	})
 
-	h := &handlers{log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, objects: d.Objects, wasmDir: d.WasmDir}
-	if err := apispec.Mount(r, h.spec(), apispec.MountOptions{WriteError: writeError(d.Log)}); err != nil {
+	h := &handlers{log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir}
+	opts := apispec.MountOptions{WriteError: writeError(d.Log)}
+
+	// The API reads the bearer token; the probes do not. A request without
+	// a token is anonymous; one with a bad token is a 401 on any route.
+	probes, api := splitSpec(h.spec())
+	if err := apispec.Mount(r, probes, opts); err != nil {
 		return nil, err
 	}
+	var mountErr error
+	r.Group(func(g chi.Router) {
+		switch {
+		case d.Validator != nil && d.Users != nil:
+			g.Use(auth.Middleware(d.Log, d.Validator, auth.NewResolver(d.Users)))
+		case d.Validator != nil || d.Users != nil:
+			mountErr = errors.New("server: Validator and Users go together")
+		}
+		if mountErr == nil {
+			mountErr = apispec.Mount(g, api, opts)
+		}
+	})
+	if mountErr != nil {
+		return nil, mountErr
+	}
 	return r, nil
+}
+
+// apiPrefix is where the versioned API lives.
+const apiPrefix = "/api/v1/"
+
+// splitSpec separates the operations under apiPrefix from the rest (the
+// probes).
+func splitSpec(s apispec.Spec) (probes, api apispec.Spec) {
+	for _, op := range s.Ops {
+		if strings.HasPrefix(op.Path, apiPrefix) {
+			api.Ops = append(api.Ops, op)
+		} else {
+			probes.Ops = append(probes.Ops, op)
+		}
+	}
+	return probes, api
 }
 
 func instance(ctx context.Context) string {
@@ -75,7 +117,11 @@ func writeError(log *slog.Logger) func(http.ResponseWriter, *http.Request, error
 		var p *problem.Problem
 		var be *apispec.BindError
 		if errors.As(err, &be) {
-			p = problem.BadRequest(fmt.Sprintf("The %s parameter is not valid.", be.Param))
+			if be.Param == apispec.BodyParam {
+				p = problem.BadRequest("The request body is not valid.")
+			} else {
+				p = problem.BadRequest(fmt.Sprintf("The %s parameter is not valid.", be.Param))
+			}
 		}
 		if p == nil && !errors.As(err, &p) {
 			log.ErrorContext(r.Context(), "request failed", "error", err, "request_id", chimw.GetReqID(r.Context()))

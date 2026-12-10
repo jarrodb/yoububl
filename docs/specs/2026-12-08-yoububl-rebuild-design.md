@@ -8,7 +8,7 @@ yoububl turns real comic panels into captioned memes. Someone uploads a panel, m
 
 - Rebuild in place. The 2011 Tornado and MongoDB app is preserved at the `legacy-2011` tag and the `legacy` branch.
 - Follow pryr's stack and deployment (`~/.local/me/pryr`, `docs/deploy.md` there): Go API, Vite and React web, CloudNativePG, Auth0, OpenTofu for AWS and Cloudflare, images and chart on GHCR, a wrapper repo for Argo CD, kind and Tilt locally.
-- Sign-in is required for everything except viewing a shared meme. Auth0 with passwordless email, Google, and Apple, as in pryr.
+- Sign-in is required to save, share, post, like, and report. Viewing, the builder, and Download are open. Auth0 with passwordless email, Google, and Apple, as in pryr.
 - Audience is adults. The interface uses familiar controls only: a top bar, a segmented control, a format toolbar, plain forms. Nothing novel.
 - Clearing and text fitting are deterministic: the same image and the same inputs give the same pixels on every run, in the browser and on the server.
 
@@ -143,7 +143,7 @@ Image access:
 Moderation:
 
 - Sources: reviewed before they are public (see Sources and rights).
-- Memes: published on post, without review. A meme with three open reports is hidden until a moderator resolves them. Moderators can hide or remove a meme, take down a source, and suspend an account. Every moderator action is recorded.
+- Memes (superseded by Sharing for Funnies): published on post, without review. A meme with three open reports is hidden until a moderator resolves them. Moderators can hide or remove a meme, take down a source, and suspend an account. Every moderator action is recorded.
 - A source takedown hides the source and every meme built on it, deletes their renders, and purges the cache.
 - Suspended users can sign in and read but cannot upload, post, like, or report.
 
@@ -156,6 +156,86 @@ Accounts:
 - Owners are notified of review results in the app (a notifications list in the account menu). No email beyond Auth0's sign-in mail.
 
 Sharing: a meme's link is `yoububl.com/m/{id}`. That path routes to the API, which returns the SPA's HTML with Open Graph and Twitter tags for the meme image and credit. Anyone can view it. Remix asks the viewer to sign in.
+
+## Sharing
+
+Added 2026-12-10. People make memes mostly to send them to someone. Sharing is the default; the public feed is a slower, reviewed lane.
+
+```mermaid
+flowchart LR
+  B[Builder] -->|Save to link| L[Link meme /m/id]
+  B -->|Save to board| BD[Board meme, members only]
+  B -->|Download, no account| D[PNG file]
+  L -->|Share sheet, copy link| X[Chat, social]
+  L -->|Submit to Funnies| Q[Review queue]
+  Q -- approve --> F[Funnies]
+  Q -- reject --> L
+  BD -->|Remix| B
+  F -->|Remix| B
+```
+
+Lanes:
+
+| Lane | Who sees it | Gate | Limit per user per day |
+|---|---|---|---|
+| Download | nobody else | none, no account | none |
+| Link | anyone with `/m/{id}` | signed in | 200 saves |
+| Board | board members | signed in, member | 200 saves (shared with Link) |
+| Funnies | everyone | moderator approval, word filter | 3 submissions |
+
+- The builder and Download stay open to everyone. Save, boards, submit, like, and report need sign-in.
+- Save renders on the server and returns the short link. The share sheet uses the Web Share API where present, with Copy link and Download beside it.
+- `/m/{id}` is served by the API: the SPA's HTML with Open Graph and Twitter tags for the image and credit. Link memes carry `noindex`; Funnies memes do not.
+- Boards: a named group with an owner and members. The owner shares an invite link (random token, revocable, optional expiry). Members post memes to the board and remix each other's; a remix links its parent. Members can leave; the owner can remove a member or delete the board. No live co-editing.
+- Submit to Funnies: the meme must be a Link meme of the submitter's. The text passes a word filter (slurs, sexual terms; a hit refuses the submission with a reason). It enters the review queue. A moderator approves (the meme appears in Funnies, `featured_at` is set) or rejects with a reason shown to the author. A rejected meme stays a Link meme. Accounts younger than 24 hours cannot submit.
+- Funnies lists memes with `featured_at` set and status `published`. Mix keeps its seeded, recency-weighted shuffle, measured from `featured_at`. New orders by `featured_at`. Top ranks by likes within 7 days. Seed memes belong to the system user `yoububl` and are featured at import; a re-import keeps the first `featured_at`.
+
+Rules:
+
+- A meme's lane is set when it is saved: Link, or one board. It never moves between them, so a link already sent cannot become private and a board meme cannot leak by moving. Remix saves a new meme.
+- Save validates the content against the source: schema version, the area IDs are exactly the source's areas, at most 2000 characters per area. The server renders it (the same `render` package and version as the builder) and refuses it when the text overflows. One save in flight per user, and a server-wide render budget; a save carries an idempotency key. A failed render stores nothing.
+- Images: library panels keep long immutable caching. Link and Funnies meme images are `public, max-age=3600`, so a hidden meme stops showing within an hour in browsers; the API also purges the meme's URLs from Cloudflare on hide or remove. Board meme images and metadata require membership: the API returns them only to members, and images use a signed URL that expires in 10 minutes with `Cache-Control: private, no-store`.
+- Viewers who may see a meme get its content and parent, so Remix opens the builder with the parent's text (`/make/{source}?from={meme}`).
+- Invites: 128 random bits, stored as a SHA-256 hash, expire after 7 days by default, any number of uses until expired or revoked. Only the owner issues or revokes them; revoking an invite does not remove members. Membership is unique per user and board.
+- Boards: the owner cannot leave; the owner deletes the board, which deletes its memes. A removed member loses access; memes they posted stay in the board. Ownership transfer is out of scope.
+- Reports: the reporter's account must be at least 24 hours old; one report per user per meme. After a moderator restores a meme, its earlier reports close and new reports queue it without hiding it again.
+- Submissions: one pending submission per meme; a rejected meme cannot be resubmitted. The daily quota is counted in the same transaction as the insert. Approval checks again that the meme is published, its author is active, and its source is approved.
+- Hiding keeps `featured_at`; restoring a featured meme returns it to Funnies. Unfeature clears `featured_at`.
+- Word filter: Funnies submissions only. Text is folded with NFKC, lowercased, and common letter substitutions mapped back, then matched against an English word list kept in the repo with a version number. The filter refuses on submit; moderators decide everything that passes it.
+- Likes: Funnies memes only, by active accounts, not on one's own meme. Top's cursor carries the score and time it started from.
+- My memes lists the user's memes in every state, with the moderation reason for hidden or removed ones, and Delete.
+- One appeal per moderation action, `pending`, `upheld`, or `reversed`, with the moderator's reason and time. Reversing restores the meme.
+- Account deletion removes the user's memes, likes, reports, submissions, appeals, memberships, and boards they own with those boards' memes. Moderation actions keep their record with the actor or target set to null.
+- In-app notices for submission results, moderation actions, and appeal decisions ship with E: a list under the account menu.
+- Phases A to E ship together: nothing in them is public until E passes. Public sign-in also needs the Auth0 tenant (see Open questions).
+
+Moderation:
+
+- Report: any viewer who is signed in can report a Link, board, or Funnies meme, with a reason (`hateful`, `sexual`, `harassment`, `spam`, `other` with a note). One open report per user per meme.
+- Three open reports hide a meme everywhere until a moderator resolves them. A moderator report counts as three.
+- Moderator queue at `/mod`: submissions, reported memes, appeals. Actions: approve, reject, hide, restore, remove, unfeature, suspend user, unsuspend. Each action writes `moderation_actions` with actor, target, reason, and time.
+- The author of a hidden or removed meme sees why and can appeal once, with a note. The appeal enters the queue; the decision is final.
+- Suspended users can sign in and view; they cannot save, post, submit, like, or report.
+- Hiding or removing a meme drops its image from the public cache headers: hidden memes return 404 and their image keys are not served.
+- The CSAM scan belongs to the upload phase. This pivot adds no image uploads: every panel is a library panel, so text is the only user content.
+
+Data, added to the tables in Data:
+
+| Table | Change |
+|---|---|
+| `users` | `handle`, `role` mirror, `status`, `created_at` |
+| `memes` | `author_id` set, `board_id` (null for Link), `parent_id` for remixes, `featured_at`, `hidden_reason` |
+| `boards` | owner, name, created and updated times |
+| `board_members` | board, user, role (`owner`, `member`), joined time |
+| `board_invites` | board, token hash, created by, expires, revoked |
+| `submissions` | meme, submitter, status (`pending`, `approved`, `rejected`), reason, reviewer, review time |
+| `likes` | user, meme |
+| `reports` | reporter, meme, reason, note, status, resolver, resolution time; replaces `flags` |
+| `appeals` | moderation action, author, note, status, decision reason, resolver, resolution time |
+| `notifications` | as in Data |
+| `moderation_actions` | actor, action, target, reason, time |
+
+A meme's status stays `published`, `hidden`, or `removed`; `draft` is unused until drafts autosave.
 
 ## Auth
 
@@ -219,14 +299,21 @@ Same shape as pryr and mdm (`~/.local/dev/mdm`, AGENTS.md "Hard rules"):
 
 ## Phases
 
-0. Prototype: the `render` package as a CLI that clears and fits text on three public domain panels (one clean, one yellowed newsprint with halftone, one with a dark caption box) and writes PNGs, plus the WebAssembly build producing identical bytes. Go when the user judges the cleared areas free of visible residue at 100% zoom and the lettering reads as part of the page, and a panel renders in under one second natively.
-1. Scaffold: Go API skeleton, web skeleton, `helm/yoububl`, `helm/auth`, `helm/aws`, Tiltfile, justfile, CI, AGENTS.md, PRODUCT.md, DESIGN.md, favicons and app icons from `brand/icon.svg`.
-2. Auth and users: Auth0 mock, token validation, roles, handles, `/api/v1/me`, account deletion.
-3. Sources: presigned upload and limits, the jobs table and `work`, areas and clearing, the upload screen, the source review queue, notifications, the seed library import.
-4. Builder: source browser, Lexical editors, the WebAssembly preview, drafts, reports and meme moderation, rate limits, post, server render and cache.
-5. Funnies: feed (New, Top), likes, remix, the shared meme page and its preview image.
-6. Production: `infra/aws`, `infra/cloudflare`, `infra/auth0`, the wrapper repo, legal pages (terms, content policy, takedown contact), first release.
+0. Prototype (done).
+1. Scaffold (done).
+2. Seed library, read-only builder, Funnies with examples (done, 2026-12-09).
+3. Sharing, in order:
+   - A. Sign-in: Auth0 mock in Tilt, token verification, `users`, handles, `/api/v1/me`, the account menu.
+   - B. Save and share: `featured_at` and the Funnies filter, the system user, `POST /api/v1/memes` with validation and server render, `/m/{id}` with preview tags, share sheet, Remix from a link, My memes with Delete, Report with auto-hide, account deletion.
+   - C. Boards: create, invite link, join, save to board, remix, leave, remove member, delete board, signed image URLs.
+   - D. Funnies lane: submit, word filter, likes, Top.
+   - E. Moderation: `/mod` queue for submissions, reports, and appeals; actions and their log; suspend; notifications; cache purge.
+4. Uploads: presigned upload and limits, the jobs table and `work`, areas and clearing, the upload screen, source review, CSAM scan, notifications.
+5. Editor: Lexical per bubble, keep-original toggle, add and remove bubbles, the font shortlist, typeface matching.
+6. Production: `infra/aws`, `infra/auth0`, the wrapper repo, legal pages, first release.
 7. Docs: README, AGENTS.md, DESIGN.md.
+
+Each phase of 3 ships with Go and web unit tests, Playwright tests of every path it adds, a Lighthouse run on the pages it touches, screenshots at phone and desktop width, and a Codex review, before its commit. Tests cover the refusals as well as the paths: another account's meme or board, a revoked invite, a removed member, a suspended account, quotas under concurrency, duplicate submissions and reports, and a hidden meme's image.
 
 Every phase ships with its unit and integration tests (testcontainers for Postgres, moto for S3) and passes lint before review.
 
@@ -234,6 +321,7 @@ Every phase ships with its unit and integration tests (testcontainers for Postgr
 
 - The lettering font shortlist: Shantell Sans, Comic Neue, Bangers, Patrick Hand, and Kalam (all SIL OFL) are chosen; Comic Neue Bold is the only one embedded so far.
 - Whether the seed library import needs per-collection terms beyond public domain status.
+- Sign-in on yoububl.com needs the real Auth0 tenant (`infra/auth0`): the mock at `auth.yoububl.test` does not resolve for the public, and a public mock would let anyone sign in as anyone. Until the tenant exists, sign-in works only on `yoububl.test`.
 - Whether the post-login Action enforces MFA, as mdm's does. Passwordless email and social sign-in already avoid passwords; MFA adds a step for a caption app.
 
 ## Decisions
@@ -256,3 +344,12 @@ Every phase ships with its unit and integration tests (testcontainers for Postgr
 - Example captions are clean, everyday humor, including present-day concepts on old art. No politicians, elections, or wars.
 - Renderer 0.2.0: a fill escapes when it is far from convex (solidity under 0.75), or reaches the image edge without being balloon-shaped (under 0.88); this also triggers the gap-closing retry. Lettering is sized per bubble, capped near the original lettering's height (measured from the glyphs it clears). A wider closing near the letters clears glyphs that touch the outline. Paint lays tile grain over a smooth local paper color, so aged paper shows no patchwork.
 - yoububl.com is served from the local cluster through the production tunnel (`just tunnel up`) until production exists; `infra/cloudflare` holds the tunnel, routes, and DNS.
+- Sharing first (2026-12-10): saving gives a link, boards share among invited members, and Funnies takes submissions through a moderator queue at 3 per user per day. Download and the builder stay open without an account.
+<<<<<<< sharing
+||| codex gap: Link memes would appear in Funnies as soon as Save exists; feed filtering must come before Save, not with submissions.
+||| codex gap: posting a Link meme to a board contradicts board privacy; board images were anonymous and cached immutable.
+||| codex gap: reports before moderation, submissions before approval, and late suspension leave states nobody can resolve.
+||| claude accept-partial: `featured_at`, the feed filter, and account deletion move into B; a meme's lane is fixed at save; board images use signed expiring URLs; A to E release together so no lane is public without moderation.
+=======
+- A meme's lane (Link or one board) is fixed at save. Funnies shows only featured memes. A to E ship as one release.
+>>>>>>> claude+codex

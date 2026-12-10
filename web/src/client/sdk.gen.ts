@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses } from './types.gen';
+import type { DeleteMeData, DeleteMeErrors, DeleteMeResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,43 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Delete the account
+ *
+ * Deletes the caller's account and their memes. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.
+ */
+export const deleteMe = <ThrowOnError extends boolean = false>(options?: Options<DeleteMeData, ThrowOnError>): RequestResult<DeleteMeResponses, DeleteMeErrors, ThrowOnError> => (options?.client ?? client).delete<DeleteMeResponses, DeleteMeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/me',
+    ...options
+});
+
+/**
+ * The signed-in user
+ *
+ * The caller's account. The first request with a token creates it.
+ */
+export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, GetMeErrors, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, GetMeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/me',
+    ...options
+});
+
+/**
+ * Choose a handle
+ *
+ * Sets the caller's handle. The first one is free; after that it changes once every 30 days. Handles are 3 to 20 characters of a-z, 0-9 and _, unique without regard to case, and stored lowercase.
+ */
+export const setMyHandle = <ThrowOnError extends boolean = false>(options: Options<SetMyHandleData, ThrowOnError>): RequestResult<SetMyHandleResponses, SetMyHandleErrors, ThrowOnError> => (options.client ?? client).put<SetMyHandleResponses, SetMyHandleErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/me/handle',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * List memes

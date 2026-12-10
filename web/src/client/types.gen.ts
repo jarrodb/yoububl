@@ -29,6 +29,27 @@ export type FieldError = {
     field: string;
 };
 
+export type Me = {
+    created_at: string;
+    /**
+     * The name shown on the user's memes; null until the user chooses one.
+     */
+    handle: null | string;
+    /**
+     * When the handle can next change; null when it can change now.
+     */
+    handle_changeable_at: null | string;
+    id: string;
+    /**
+     * Set from the sign-in token on every request.
+     */
+    role: 'user' | 'moderator' | 'admin';
+    /**
+     * A suspended user can sign in and read but not write.
+     */
+    status: 'active' | 'suspended';
+};
+
 export type MemeList = {
     items: Array<MemeView> | null;
     /**
@@ -79,6 +100,13 @@ export type Problem = {
     status: number;
     title: string;
     type: string;
+};
+
+export type SetHandleRequest = {
+    /**
+     * 3 to 20 of a-z, 0-9 and _, in any case; stored lowercase.
+     */
+    handle: string;
 };
 
 export type SourceList = {
@@ -139,6 +167,93 @@ export type Version = {
      */
     version: string;
 };
+
+export type DeleteMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me';
+};
+
+export type DeleteMeErrors = {
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+};
+
+export type DeleteMeError = DeleteMeErrors[keyof DeleteMeErrors];
+
+export type DeleteMeResponses = {
+    /**
+     * The account is gone.
+     */
+    204: void;
+};
+
+export type DeleteMeResponse = DeleteMeResponses[keyof DeleteMeResponses];
+
+export type GetMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me';
+};
+
+export type GetMeErrors = {
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+};
+
+export type GetMeError = GetMeErrors[keyof GetMeErrors];
+
+export type GetMeResponses = {
+    /**
+     * The account.
+     */
+    200: Me;
+};
+
+export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type SetMyHandleData = {
+    body: SetHandleRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/handle';
+};
+
+export type SetMyHandleErrors = {
+    /**
+     * The body or the handle is not valid (bad_request, invalid_handle).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The account is suspended (suspended).
+     */
+    403: Problem;
+    /**
+     * The handle is reserved, taken, or was changed within 30 days (handle_reserved, handle_taken, handle_cooldown).
+     */
+    409: Problem;
+};
+
+export type SetMyHandleError = SetMyHandleErrors[keyof SetMyHandleErrors];
+
+export type SetMyHandleResponses = {
+    /**
+     * The account with the new handle.
+     */
+    200: Me;
+};
+
+export type SetMyHandleResponse = SetMyHandleResponses[keyof SetMyHandleResponses];
 
 export type ListMemesData = {
     body?: never;

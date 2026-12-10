@@ -21,6 +21,7 @@ type handlers struct {
 	sources SourceStore
 	memes   MemeStore
 	objects ObjectStore
+	users   UserStore
 	wasmDir string
 }
 

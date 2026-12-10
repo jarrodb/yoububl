@@ -4,7 +4,7 @@ test('shell renders and routes between screens', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('banner').getByRole('img', { name: 'yoububl' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'Funnies' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled()
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Make' }).click()
   await expect(page).toHaveURL(/\/make$/)

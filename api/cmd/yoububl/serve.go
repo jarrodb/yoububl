@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/jarrodb/yoububl/api/internal/auth"
 	"github.com/jarrodb/yoububl/api/internal/config"
 	"github.com/jarrodb/yoububl/api/internal/db"
 	"github.com/jarrodb/yoububl/api/internal/logging"
@@ -15,6 +16,7 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/server"
 	"github.com/jarrodb/yoububl/api/internal/sources"
 	"github.com/jarrodb/yoububl/api/internal/storage"
+	"github.com/jarrodb/yoububl/api/internal/users"
 )
 
 func newServe() *cobra.Command {
@@ -30,6 +32,9 @@ func newServe() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := cfg.Auth.Require(); err != nil {
+				return err
+			}
 			pool, err := db.New(ctx, cfg.DatabaseURL)
 			if err != nil {
 				return fmt.Errorf("connect to database: %w", err)
@@ -43,10 +48,16 @@ func newServe() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			keys, err := auth.NewJWKSKeyfunc(ctx, cfg.Auth.Issuer)
+			if err != nil {
+				return err
+			}
 			h, err := server.New(server.Deps{
 				Log: log, DB: pool,
 				Sources: sources.New(pool.Pool), Memes: memes.New(pool.Pool), Objects: objects,
-				WasmDir: cfg.WasmDir,
+				Users:     users.New(pool.Pool),
+				Validator: auth.NewTokenValidator(cfg.Auth.Issuer, cfg.Auth.Audience, keys),
+				WasmDir:   cfg.WasmDir,
 			})
 			if err != nil {
 				return err

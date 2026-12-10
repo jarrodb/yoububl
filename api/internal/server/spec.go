@@ -118,10 +118,55 @@ func (h *handlers) spec() apispec.Spec {
 			BlobType:    "application/octet-stream",
 			Responses:   []apispec.Response{notFound},
 		}, http.StatusOK, h.getRenderer),
+
+		apispec.Get(apispec.Op{
+			ID: "getMe", Method: http.MethodGet, Path: mePath, Tag: "me", Bearer: true,
+			Summary:     "The signed-in user",
+			Description: "The caller's account. The first request with a token creates it.",
+			Returns:     "The account.",
+			Responses:   []apispec.Response{unauthorized},
+		}, http.StatusOK, h.getMe),
+
+		apispec.Body(apispec.Op{
+			ID: "setMyHandle", Method: http.MethodPut, Path: mePath + "/handle", Tag: "me", Bearer: true,
+			Summary:     "Choose a handle",
+			Description: "Sets the caller's handle. The first one is free; after that it changes once every 30 days. Handles are 3 to 20 characters of a-z, 0-9 and _, unique without regard to case, and stored lowercase.",
+			Returns:     "The account with the new handle.",
+			Responses: []apispec.Response{
+				{
+					Status: http.StatusBadRequest, Description: "The body or the handle is not valid (bad_request, invalid_handle).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				unauthorized, suspended,
+				{
+					Status:      http.StatusConflict,
+					Description: "The handle is reserved, taken, or was changed within 30 days (handle_reserved, handle_taken, handle_cooldown).",
+					Body:        problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusOK, h.setMyHandle),
+
+		apispec.Get(apispec.Op{
+			ID: "deleteMe", Method: http.MethodDelete, Path: mePath, Tag: "me", Bearer: true,
+			Summary:     "Delete the account",
+			Description: "Deletes the caller's account and their memes. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.",
+			Returns:     "The account is gone.",
+			Responses:   []apispec.Response{unauthorized},
+		}, http.StatusNoContent, h.deleteMe),
 	}}
 }
 
+const mePath = "/api/v1/me"
+
 var (
+	unauthorized = apispec.Response{
+		Status: http.StatusUnauthorized, Description: "No valid token (unauthorized).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	suspended = apispec.Response{
+		Status: http.StatusForbidden, Description: "The account is suspended (suspended).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
 	badRequest = apispec.Response{
 		Status: http.StatusBadRequest, Description: "A parameter is not valid (bad_request).",
 		Body: problem.Problem{}, ContentType: problem.ContentType,

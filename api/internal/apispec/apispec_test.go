@@ -3,6 +3,7 @@ package apispec_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -91,4 +92,77 @@ func TestYAMLDeterministicAndSorted(t *testing.T) {
 	assert.Contains(t, doc, "operationId: zeta")
 	assert.NotContains(t, doc, "null", "an omitted pointer field is not nullable")
 	assert.NotContains(t, doc, "e+", "whole numbers are not written with an exponent")
+}
+
+type greeting struct {
+	Name string `json:"name" required:"true"`
+}
+
+func bodySpec() apispec.Spec {
+	return apispec.Spec{Ops: []apispec.Op{
+		apispec.Body(apispec.Op{ID: "greet", Method: http.MethodPut, Path: "/g", Summary: "G", Bearer: true},
+			http.StatusOK, func(_ context.Context, b greeting) (greeting, error) { return greeting{Name: "hi " + b.Name}, nil }),
+		apispec.Get(apispec.Op{ID: "open", Method: http.MethodGet, Path: "/o", Summary: "O"},
+			http.StatusNoContent, func(context.Context) (apispec.NoContent, error) { return apispec.NoContent{}, nil }),
+	}}
+}
+
+func TestBody(t *testing.T) {
+	t.Parallel()
+
+	r := chi.NewRouter()
+	var failed error
+	require.NoError(t, apispec.Mount(r, bodySpec(), apispec.MountOptions{
+		WriteError: func(w http.ResponseWriter, _ *http.Request, err error) {
+			failed = err
+			w.WriteHeader(http.StatusBadRequest)
+		},
+	}))
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "decoded", body: `{"name":"x"}`, wantStatus: http.StatusOK, wantBody: `{"name":"hi x"}` + "\n"},
+		{name: "unknown fields ignored", body: `{"name":"x","extra":1}`, wantStatus: http.StatusOK, wantBody: `{"name":"hi x"}` + "\n"},
+		{name: "empty", body: ``, wantStatus: http.StatusBadRequest},
+		{name: "not json", body: `nope`, wantStatus: http.StatusBadRequest},
+		{name: "trailing value", body: `{"name":"x"} {"name":"y"}`, wantStatus: http.StatusBadRequest},
+		{name: "trailing garbage", body: `{"name":"x"}garbage`, wantStatus: http.StatusBadRequest},
+		{name: "trailing newline ok", body: "{\"name\":\"x\"}\n", wantStatus: http.StatusOK, wantBody: `{"name":"hi x"}` + "\n"},
+		{name: "wrong type", body: `{"name":5}`, wantStatus: http.StatusBadRequest},
+		{name: "too large", body: `{"name":"` + strings.Repeat("a", 2<<20) + `"}`, wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			failed = nil
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPut, "/g", io.NopCloser(strings.NewReader(tt.body))))
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantBody, rec.Body.String())
+			if tt.wantStatus == http.StatusBadRequest {
+				var be *apispec.BindError
+				require.ErrorAs(t, failed, &be)
+				assert.Equal(t, apispec.BodyParam, be.Param)
+			}
+		})
+	}
+}
+
+func TestYAMLBodyAndBearer(t *testing.T) {
+	t.Parallel()
+
+	doc, err := bodySpec().YAML(apispec.DocInfo{Title: "t", Version: "1"})
+	require.NoError(t, err)
+	got := string(doc)
+
+	assert.Contains(t, got, "securitySchemes:")
+	assert.Contains(t, got, "bearerAuth:")
+	assert.Contains(t, got, "scheme: bearer")
+	assert.Equal(t, 1, strings.Count(got, "- bearerAuth: []"), "only the operation that takes the token lists it")
+	assert.Contains(t, got, "requestBody:")
+	assert.Contains(t, got, "required: true", "a body is required")
 }

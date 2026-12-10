@@ -22,7 +22,7 @@ const EnvLogLevel = Prefix + "LOG_LEVEL"
 const DefaultHTTPAddr = ":8080"
 
 // Config holds the settings `serve`, `work` and `migrate` read. Only
-// DatabaseURL is required; the rest is parsed for the phases that use it.
+// DatabaseURL is required by Load; `serve` also requires Auth (Auth.Require).
 type Config struct {
 	DatabaseURL string
 	HTTPAddr    string
@@ -39,6 +39,20 @@ type Config struct {
 type Auth struct {
 	Issuer   string
 	Audience string
+}
+
+// Require reports an unset issuer or audience. `serve` calls it: the API
+// verifies every token it is sent, so it does not start without them. The
+// issuer is the token's iss exactly, trailing slash included.
+func (a Auth) Require() error {
+	var errs []error
+	if a.Issuer == "" {
+		errs = append(errs, fmt.Errorf("%sAUTH_ISSUER is required", Prefix))
+	}
+	if a.Audience == "" {
+		errs = append(errs, fmt.Errorf("%sAUTH_AUDIENCE is required", Prefix))
+	}
+	return errors.Join(errs...)
 }
 
 // S3 is the image bucket. The AWS SDK reads AWS_REGION and credentials

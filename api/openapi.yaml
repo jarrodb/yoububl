@@ -7,6 +7,91 @@ info:
 servers:
   - url: https://yoububl.com
 paths:
+  /api/v1/me:
+    delete:
+      description: 'Deletes the caller''s account and their memes. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.'
+      operationId: deleteMe
+      responses:
+        "204":
+          description: The account is gone.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+      security:
+        - bearerAuth: []
+      summary: Delete the account
+      tags:
+        - me
+    get:
+      description: The caller's account. The first request with a token creates it.
+      operationId: getMe
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: The account.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+      security:
+        - bearerAuth: []
+      summary: The signed-in user
+      tags:
+        - me
+  /api/v1/me/handle:
+    put:
+      description: Sets the caller's handle. The first one is free; after that it changes once every 30 days. Handles are 3 to 20 characters of a-z, 0-9 and _, unique without regard to case, and stored lowercase.
+      operationId: setMyHandle
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetHandleRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: The account with the new handle.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The body or the handle is not valid (bad_request, invalid_handle).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The account is suspended (suspended).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The handle is reserved, taken, or was changed within 30 days (handle_reserved, handle_taken, handle_cooldown).
+      security:
+        - bearerAuth: []
+      summary: Choose a handle
+      tags:
+        - me
   /api/v1/memes:
     get:
       description: Published memes newest first (Funnies New), in cursor pages.
@@ -431,6 +516,46 @@ components:
         - field
         - detail
       type: object
+    Me:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        handle:
+          description: The name shown on the user's memes; null until the user chooses one.
+          type:
+            - "null"
+            - string
+        handle_changeable_at:
+          description: When the handle can next change; null when it can change now.
+          format: date-time
+          type:
+            - "null"
+            - string
+        id:
+          format: uuid
+          type: string
+        role:
+          description: Set from the sign-in token on every request.
+          enum:
+            - user
+            - moderator
+            - admin
+          type: string
+        status:
+          description: A suspended user can sign in and read but not write.
+          enum:
+            - active
+            - suspended
+          type: string
+      required:
+        - id
+        - handle
+        - role
+        - status
+        - created_at
+        - handle_changeable_at
+      type: object
     MemeList:
       properties:
         items:
@@ -514,6 +639,17 @@ components:
         - type
         - title
         - status
+      type: object
+    SetHandleRequest:
+      properties:
+        handle:
+          description: 3 to 20 of a-z, 0-9 and _, in any case; stored lowercase.
+          maxLength: 20
+          minLength: 3
+          pattern: ^[A-Za-z0-9_]{3,20}$
+          type: string
+      required:
+        - handle
       type: object
     SourceList:
       properties:
@@ -605,3 +741,9 @@ components:
         - commit
         - render
       type: object
+  securitySchemes:
+    bearerAuth:
+      bearerFormat: JWT
+      description: 'The access token from the sign-in provider, as Authorization: Bearer <token>. Operations without it work anonymously.'
+      scheme: bearer
+      type: http
