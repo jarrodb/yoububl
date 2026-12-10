@@ -1,0 +1,133 @@
+{{- $name := "api" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.securityContext.pod | nindent 8 }}
+      initContainers:
+        # Applies migrations under a Postgres advisory lock, so concurrent
+        # replicas serialize. The pod waits for the CNPG app secret on first
+        # install.
+        - name: migrate
+          image: {{ include "yoububl.image" (dict "image" .Values.api.image "root" $) | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          args: ["migrate"]
+          securityContext:
+            {{- include "yoububl.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "yoububl.databaseEnv" . | nindent 12 }}
+            - name: YOUBUBL_LOG_LEVEL
+              value: {{ .Values.api.config.logLevel | quote }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          {{- with .Values.migrate.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      containers:
+        - name: api
+          image: {{ include "yoububl.image" (dict "image" .Values.api.image "root" $) | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          args: ["serve"]
+          securityContext:
+            {{- include "yoububl.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            {{- include "yoububl.databaseEnv" . | nindent 12 }}
+            - name: YOUBUBL_HTTP_ADDR
+              value: {{ .Values.api.config.httpAddr | quote }}
+            - name: YOUBUBL_AUTH_ISSUER
+              value: {{ .Values.api.config.auth.issuer | quote }}
+            - name: YOUBUBL_AUTH_AUDIENCE
+              value: {{ .Values.api.config.auth.audience | quote }}
+            - name: YOUBUBL_LOG_LEVEL
+              value: {{ .Values.api.config.logLevel | quote }}
+            {{- include "yoububl.s3Env" . | nindent 12 }}
+            {{- include "yoububl.trustEnv" . | nindent 12 }}
+            {{- with .Values.api.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "yoububl.trustMount" . | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            # Above the handler's 2 s database ping deadline.
+            timeoutSeconds: 3
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.api.preStopSleepSeconds }}
+          {{- with .Values.api.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.api.tmpSizeLimit }}
+        {{- include "yoububl.trustVolume" . | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: {{ .Values.api.service.port }}
+      targetPort: http
+  selector:
+    {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 4 }}
+{{- if gt (int .Values.api.replicaCount) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+{{- end }}

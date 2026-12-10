@@ -1,0 +1,50 @@
+# The Auth0 mock (46labs/auth0), local development only. Stage and prod use
+# yoububl's own Auth0 tenant (infra/auth0). The image tag and digest are the
+# one place the mock's version is pinned.
+imagePullSecrets: []
+
+image:
+  repository: ghcr.io/46labs/auth0
+  pullPolicy: IfNotPresent
+  tag: "0.1.59"
+  digest: "sha256:394c38fd46eb89346900e44fa92758fa1a9c8e89f83b0d00e052498db5fc72b0"
+
+service:
+  type: ClusterIP
+  port: 3000
+
+config:
+  issuer: ""
+  audience: ""
+  port: 3000
+  corsOrigins: []
+  # Further APIs a login may name with ?audience=; audience is the default.
+  apis: []
+  users: []
+  connections: []
+  clients: []
+  actions: {}
+  branding:
+    serviceName: yoububl
+    logoUrl: ""
+    primaryColor: "#006ce2"
+    title: "Sign in"
+    subtitle: "Continue with email"
+
+ingress:
+  enabled: false
+  gateway: public
+  gatewayNamespace: kube-system
+  httpsSectionName: https
+  host: ""
+
+resources:
+  limits:
+    cpu: 100m
+    memory: 64Mi
+  requests:
+    cpu: 50m
+    memory: 32Mi
+
+# Local-dev TLS is applied by Tilt from dev/certificates.yaml. This chart
+# only runs locally.

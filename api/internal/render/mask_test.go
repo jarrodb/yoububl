@@ -52,13 +52,13 @@ func TestMaskOps(t *testing.T) {
 		{
 			name: "fill ring hole",
 			in:   parseMask(".....", ".###.", ".#.#.", ".###.", "....."),
-			op:   func(m *Mask) *Mask { f, _ := fillHoles(m); return f },
+			op:   fillHoles,
 			want: parseMask(".....", ".###.", ".###.", ".###.", "....."),
 		},
 		{
 			name: "open ring keeps gap",
 			in:   parseMask(".....", ".###.", ".#...", ".###.", "....."),
-			op:   func(m *Mask) *Mask { f, _ := fillHoles(m); return f },
+			op:   fillHoles,
 			want: parseMask(".....", ".###.", ".#...", ".###.", "....."),
 		},
 	}

@@ -184,7 +184,7 @@ func soften(a *image.Alpha, noise float64, seed uint64) *image.Alpha {
 			continue
 		}
 		n := int(mix(seed^uint64(i)) & 0xff)
-		out.Pix[i] = uint8(int(v) * (256 - g*n/256) / 256)
+		out.Pix[i] = uint8(int(v) * (256 - g*n/256) / 256) //nolint:gosec // at most v
 	}
 	return out
 }
@@ -204,9 +204,9 @@ func blend(dst *image.RGBA, a *image.Alpha, ink, paper color.RGBA) {
 		for c := range 3 {
 			d := int(p[c])
 			if multiply {
-				p[c] = uint8(d * (65025 - av*(255-in[c])) / 65025)
+				p[c] = uint8(d * (65025 - av*(255-in[c])) / 65025) //nolint:gosec // at most d
 			} else {
-				p[c] = uint8((d*(255-av) + in[c]*av) / 255)
+				p[c] = uint8((d*(255-av) + in[c]*av) / 255) //nolint:gosec // weighted mean of two bytes
 			}
 		}
 	}

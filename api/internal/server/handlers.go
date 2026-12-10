@@ -1,0 +1,46 @@
+package server
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/jarrodb/yoububl/api/internal/apispec"
+	"github.com/jarrodb/yoububl/api/internal/build"
+	"github.com/jarrodb/yoububl/api/internal/problem"
+	"github.com/jarrodb/yoububl/api/internal/render"
+)
+
+// pingTimeout bounds the readiness probe, so a stalled database reads as
+// not ready before the kubelet's own probe timeout.
+const pingTimeout = 2 * time.Second
+
+type handlers struct {
+	log *slog.Logger
+	db  Pinger
+}
+
+// Version is the running build.
+type Version struct {
+	Version string `json:"version" required:"true" description:"The release, or dev for a local build."`
+	Commit  string `json:"commit" required:"true" description:"The VCS commit the binary was built from."`
+	Render  string `json:"render" required:"true" description:"The render package version: it changes whenever the pixels a meme renders to change."`
+}
+
+func (h *handlers) healthz(context.Context) (apispec.NoContent, error) {
+	return apispec.NoContent{}, nil
+}
+
+func (h *handlers) readyz(ctx context.Context) (apispec.NoContent, error) {
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	if err := h.db.Ping(ctx); err != nil {
+		h.log.WarnContext(ctx, "not ready", "error", err)
+		return apispec.NoContent{}, problem.Unavailable("not_ready", "The database does not answer.")
+	}
+	return apispec.NoContent{}, nil
+}
+
+func (h *handlers) getVersion(context.Context) (Version, error) {
+	return Version{Version: build.Version(), Commit: build.Commit(), Render: render.Version}, nil
+}

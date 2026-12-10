@@ -1,0 +1,65 @@
+{{- /*
+Local only (ingress.enabled): the Gateway splits one host the way the
+Cloudflare tunnel does in production. /api and /m (the share page, which the
+api renders with Open Graph tags) go to the api; everything else goes to web.
+The longest match wins, so the web rule needs no exclusions. The Auth0 mock
+and moto have their own hosts and routes (helm/auth, helm/aws).
+*/ -}}
+{{- if .Values.ingress.enabled }}
+{{- $ingress := .Values.ingress }}
+{{- if not $ingress.host }}{{ fail "ingress.host is required when ingress.enabled" }}{{ end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: yoububl
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $ingress.gateway }}
+      namespace: {{ $ingress.gatewayNamespace }}
+      sectionName: {{ $ingress.httpsSectionName }}
+  hostnames:
+    - {{ $ingress.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+        - path:
+            type: PathPrefix
+            value: /m
+      backendRefs:
+        - name: api
+          port: {{ .Values.api.service.port }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: {{ .Values.web.service.port }}
+{{- if $ingress.httpSectionName }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: yoububl-https-redirect
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $ingress.gateway }}
+      namespace: {{ $ingress.gatewayNamespace }}
+      sectionName: {{ $ingress.httpSectionName }}
+  hostnames:
+    - {{ $ingress.host | quote }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{- end }}
+{{- end }}

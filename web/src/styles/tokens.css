@@ -1,0 +1,48 @@
+/* Tokens from DESIGN.md. Ink and paper plus one blue; the blue marks the
+   bubble, primary buttons, the selected segment, focus rings, and links.
+   Light and dark follow the system setting. */
+:root {
+  color-scheme: light dark;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+
+  --paper: #ffffff;
+  --paper-sunk: oklch(0.975 0.003 260);
+  --rule: oklch(0.91 0.005 260);
+  --ink: #0d0d0f;
+  --ink-muted: oklch(0.5 0.008 260);
+  --ink-disabled: oklch(0.68 0.006 260);
+
+  --accent: #006ce2;
+  --accent-hover: #005ec4;
+  --accent-active: #0052a8;
+  --accent-on: #ffffff;
+  --accent-text: #006ce2;
+  --accent-wash: oklch(0.95 0.03 255);
+
+  --text-title: 1.375rem;
+  --text-body: 0.9375rem;
+  --text-label: 0.8125rem;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --gutter: 16px;
+  --measure: 72rem;
+  --column: 720px;
+  --topbar-h: 3.5rem;
+  --ease: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: oklch(0.17 0.004 260);
+    --paper-sunk: oklch(0.22 0.005 260);
+    --rule: oklch(0.31 0.006 260);
+    --ink: oklch(0.96 0.003 260);
+    --ink-muted: oklch(0.72 0.006 260);
+    --ink-disabled: oklch(0.5 0.005 260);
+
+    --accent-text: #3b8cff;
+    --accent-wash: oklch(0.28 0.05 255);
+  }
+}

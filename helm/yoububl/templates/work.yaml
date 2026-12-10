@@ -1,0 +1,60 @@
+{{- /*
+`yoububl work`: claims jobs from the Postgres jobs table (FOR UPDATE SKIP
+LOCKED), so replicas are safe. It serves no traffic and has no Service.
+*/ -}}
+{{- $name := "work" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  replicas: {{ .Values.work.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.work.terminationGracePeriodSeconds }}
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.securityContext.pod | nindent 8 }}
+      containers:
+        - name: work
+          image: {{ include "yoububl.image" (dict "image" .Values.api.image "root" $) | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          args: ["work"]
+          securityContext:
+            {{- include "yoububl.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "yoububl.databaseEnv" . | nindent 12 }}
+            - name: YOUBUBL_LOG_LEVEL
+              value: {{ .Values.api.config.logLevel | quote }}
+            {{- include "yoububl.s3Env" . | nindent 12 }}
+            {{- include "yoububl.trustEnv" . | nindent 12 }}
+            {{- with .Values.work.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "yoububl.trustMount" . | nindent 12 }}
+          {{- with .Values.work.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.work.tmpSizeLimit }}
+        {{- include "yoububl.trustVolume" . | nindent 8 }}

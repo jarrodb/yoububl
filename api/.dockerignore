@@ -1,0 +1,7 @@
+.git
+Dockerfile
+.dockerignore
+.golangci.yml
+openapi.yaml
+**/*_test.go
+**/testdata

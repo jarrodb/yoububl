@@ -49,7 +49,7 @@ func main() {
 }
 
 func run(path, out string) error {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // dev CLI reads the paths it is given
 	if err != nil {
 		return err
 	}
@@ -94,11 +94,11 @@ func overlay(src image.Image, masks []*render.Mask) *image.RGBA {
 	o := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	for y := 0; y < b.Dy(); y++ {
 		for x := 0; x < b.Dx(); x++ {
-			r, g, bl, _ := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			c := color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8), 255}
+			c := color.RGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.RGBA)
+			c.A = 255
 			for _, m := range masks {
 				if m.Pix[y*m.W+x] {
-					c = color.RGBA{uint8((int(c.R) + 255) / 2), c.G / 2, c.B / 2, 255}
+					c = color.RGBA{c.R/2 + 128, c.G / 2, c.B / 2, 255}
 				}
 			}
 			o.SetRGBA(x, y, c)
@@ -108,7 +108,7 @@ func overlay(src image.Image, masks []*render.Mask) *image.RGBA {
 }
 
 func writePNG(path string, img image.Image) error {
-	f, err := os.Create(path)
+	f, err := os.Create(path) //nolint:gosec // dev CLI writes under -out
 	if err != nil {
 		return err
 	}

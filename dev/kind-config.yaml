@@ -1,0 +1,21 @@
+# `just kind` replaces __LISTEN__ with the address this cluster binds
+# (YOUBUBL_LISTEN, default 172.31.255.228) and __NODE_IMAGE__ with KIND_NODE_IMAGE
+# from versions.env. Other kind clusters on this host bind 127.0.0.61-63 and
+# others, so 80 and 443 never collide.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  kubeProxyMode: none
+nodes:
+- role: control-plane
+  image: __NODE_IMAGE__
+  extraPortMappings:
+  - containerPort: 80
+    hostPort: 80
+    listenAddress: "__LISTEN__"
+    protocol: TCP
+  - containerPort: 443
+    hostPort: 443
+    listenAddress: "__LISTEN__"
+    protocol: TCP

@@ -1,0 +1,123 @@
+{{- /*
+Connector only: people reach yoububl through Cloudflare's edge and this
+tunnel, not a Gateway. The tunnel's routes, DNS records, and cache rules live
+in infra/cloudflare (remotely managed); they point at the Services:
+  /api/*, /m/*   ->  http://api:8080
+  everything else ->  http://web:8080
+The token syncs from the app's AWS account through the yoububl-aws store.
+*/ -}}
+{{- if .Values.tunnel.enabled }}
+{{- if not .Values.aws.roles.secrets }}
+{{- fail "tunnel.enabled requires aws.roles.secrets (the yoububl-aws SecretStore)" }}
+{{- end }}
+{{- $name := "cloudflared" }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cloudflare-tunnel
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    kind: SecretStore
+    name: yoububl-aws
+  target:
+    name: cloudflare-tunnel
+    creationPolicy: Owner
+  data:
+    - secretKey: token
+      remoteRef:
+        key: {{ .Values.tunnel.externalSecretPath }}
+        property: token
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  replicas: {{ .Values.tunnel.replicas }}
+  selector:
+    matchLabels:
+      {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Two connectors on one node would go down together.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 14 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.securityContext.pod | nindent 8 }}
+      containers:
+        - name: cloudflared
+          image: {{ include "yoububl.image" (dict "image" .Values.tunnel.image "root" $) | quote }}
+          imagePullPolicy: {{ .Values.tunnel.image.pullPolicy }}
+          args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflare-tunnel
+                  key: token
+          securityContext:
+            {{- include "yoububl.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: metrics
+              containerPort: 2000
+          # /ready is 200 once the connector holds a connection to the edge.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: metrics
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: metrics
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          {{- with .Values.tunnel.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- if gt (int .Values.tunnel.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+{{- end }}
+{{- end }}

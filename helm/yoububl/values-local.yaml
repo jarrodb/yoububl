@@ -1,0 +1,111 @@
+# Local kind overrides. Tilt sets the api and web image repository and tag.
+# `resources: null` removes the production requests and limits.
+
+api:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/jarrodb/yoububl/api
+    tag: latest
+  config:
+    logLevel: debug
+    # The Auth0 mock, reached through the gateway as the real tenant is.
+    auth:
+      issuer: "https://auth.yoububl.test/"
+      audience: "https://yoububl.test/api"
+  resources: null
+  tmpSizeLimit: 512Mi
+
+work:
+  replicaCount: 1
+  resources: null
+
+migrate:
+  resources: null
+
+web:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/jarrodb/yoububl/web
+    tag: latest
+  config:
+    auth:
+      domain: "auth.yoububl.test"
+      clientId: "yoububl-web"
+      audience: "https://yoububl.test/api"
+  resources: null
+
+# moto through the gateway, so the presigned URLs the api issues resolve in
+# the browser too. The SDK must address the bucket by path (the endpoint
+# host takes no bucket subdomains).
+s3:
+  bucket: yoububl-local
+  endpoint: "https://aws.yoububl.test"
+
+aws:
+  localCredentials:
+    accessKeyId: test
+    secretAccessKey: test
+
+postgresql:
+  instances: 1
+  storage:
+    size: 1Gi
+    storageClass: standard
+  resources: null
+  backup:
+    enabled: false
+
+networkPolicy:
+  # Cilium checks the client's egress policy twice for traffic through the
+  # gateway: to the gateway (the `ingress` identity) and to the backend it
+  # routes to, so both are allowed.
+  apiEgress:
+    - toEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: auth
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: aws
+            app.kubernetes.io/name: moto
+      toPorts:
+        - ports:
+            - port: "5000"
+              protocol: TCP
+  workEgress:
+    - toEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: aws
+            app.kubernetes.io/name: moto
+      toPorts:
+        - ports:
+            - port: "5000"
+              protocol: TCP
+
+tunnel:
+  enabled: false
+
+ingress:
+  enabled: true
+  host: yoububl.test
+
+extraTrustedCA:
+  secretName: dev-ca-tls
+
+externalSecrets:
+  enabled: false

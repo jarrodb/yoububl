@@ -18,3 +18,30 @@ static/images/*
 #
 # vim temp files
 *.swp
+
+# Local kubeconfig that holds only the kind-yoububl context (Tiltfile)
+dev/.kubeconfig
+
+# web
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+
+# brand generator
+brand/node_modules/
+
+# Environment overrides
+.env
+.env.local
+
+# Go
+api/bin/
+api/tmp/
+
+# OpenTofu (infra/)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+backend.hcl

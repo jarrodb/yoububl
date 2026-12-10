@@ -1,0 +1,5 @@
+{
+  "authDomain": "auth.yoububl.test",
+  "authClientId": "yoububl-web",
+  "authAudience": "https://yoububl.test/api"
+}

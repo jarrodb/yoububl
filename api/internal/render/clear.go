@@ -97,9 +97,9 @@ func clearAt(img *image.RGBA, labs []lab, seed image.Point, tol float64) cleared
 		}
 	}
 
-	filled, _ := fillHoles(fill)
+	filled := fillHoles(fill)
 	closed := erode(dilate(filled, closeRadius), closeRadius)
-	mask, _ := fillHoles(closed)
+	mask := fillHoles(closed)
 	holes := newMask(w, h)
 	for i := range mask.Pix {
 		holes.Pix[i] = mask.Pix[i] && !fill.Pix[i]
@@ -283,7 +283,7 @@ func (c *cleared) paint(dst, src *image.RGBA, seed uint64) {
 			continue
 		}
 		tx, ty := x/tileSize, y/tileSize
-		r := mix(seed ^ mix(uint64(tx)<<32|uint64(ty)))
+		r := mix(seed ^ mix(uint64(tx)<<32|uint64(ty))) //nolint:gosec // tile indices are non-negative
 		t := c.tiles[r%uint64(len(c.tiles))]
 		ox, oy := x%tileSize, y%tileSize
 		if r>>32&1 == 1 {

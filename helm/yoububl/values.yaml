@@ -1,0 +1,235 @@
+# Production defaults. values-local.yaml overrides them for the kind cluster;
+# k8s-yoububl (the Argo CD wrapper) pins image tags and digests and sets the
+# account-specific values marked "set by the wrapper".
+
+imagePullSecrets: []
+
+# api, work (same image: `yoububl serve` and `yoububl work`), and the migrate
+# init container.
+api:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/jarrodb/yoububl/api
+    pullPolicy: IfNotPresent
+    # Empty: the chart appVersion.
+    tag: ""
+    digest: ""
+  service:
+    port: 8080
+  config:
+    httpAddr: ":8080"
+    logLevel: info
+    # Auth0 custom domain and the API identifier (infra/auth0).
+    auth:
+      issuer: "https://auth.yoububl.com/"
+      audience: "https://yoububl.com/api"
+  extraEnv: []
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  # Server renders and image decoding are memory heavy; /tmp is scratch.
+  tmpSizeLimit: 512Mi
+  # Grace period must exceed the preStop sleep so the proxy in front stops
+  # routing before SIGTERM arrives. preStop (5s) + HTTP shutdown (10s) + margin.
+  terminationGracePeriodSeconds: 30
+  preStopSleepSeconds: 5
+
+work:
+  replicaCount: 1
+  extraEnv: []
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  tmpSizeLimit: 1Gi
+  # In-flight jobs finish or release their claim within this.
+  terminationGracePeriodSeconds: 60
+
+migrate:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# Unprivileged nginx with a runtime config.json written to /tmp.
+web:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/jarrodb/yoububl/web
+    pullPolicy: IfNotPresent
+    tag: ""
+    digest: ""
+  service:
+    port: 8080
+  config:
+    auth:
+      domain: "auth.yoububl.com"
+      # The SPA client's id (infra/auth0 output). Set by the wrapper.
+      clientId: ""
+      audience: "https://yoububl.com/api"
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+  terminationGracePeriodSeconds: 15
+  preStopSleepSeconds: 5
+
+securityContext:
+  pod:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  # The web image runs as nginx-unprivileged's own user.
+  webPod:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  container:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+# The private bucket (infra/aws). Prefixes in use: incoming/ (presigned
+# uploads, expired after 24 hours), originals/, cleared/, renders/.
+s3:
+  # Set by the wrapper if infra/aws names it otherwise.
+  bucket: yoububl-prod
+  # Empty: AWS S3 through IRSA. Local sets the moto host.
+  endpoint: ""
+
+# AWS access through IRSA: the cluster's pod-identity webhook gives a pod
+# whose service account carries a role annotation that role's credentials.
+# The roles come from infra/aws (`tofu output role_arns`); set by the wrapper.
+aws:
+  region: us-east-2
+  # Local only: static keys for moto, which accepts any.
+  localCredentials: {}
+  roles:
+    # api and work: read and write the bucket, nothing else.
+    api: ""
+    work: ""
+    # The `secrets` service account behind the yoububl-aws SecretStore:
+    # reads the tunnel token (and anything in externalSecrets.secrets).
+    secrets: ""
+    # CNPG's `db` service account: the backup bucket and its key.
+    backup: ""
+
+postgresql:
+  clusterName: db
+  instances: 2
+  # CNPG operand image, pinned by digest.
+  imageName: "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:12865265f2a0f5bb63c3acd644bc8dc6c3bdf688e7c8a6cf77978d69bfbfca28"
+  database: yoububl
+  owner: yoububl
+  storage:
+    size: 20Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  # Base backups and WAL to S3 through the barman-cloud plugin, which the
+  # cluster must run. The plugin uses aws.roles.backup (IRSA). Put the
+  # cluster name in destinationPath so a move never shares a backup chain.
+  backup:
+    enabled: true
+    # Set by the wrapper: s3://<backup bucket>/<cluster>/db.
+    destinationPath: ""
+    schedule: "0 0 4 * * *"
+    retention: "30d"
+    sidecarResources: {}
+
+# Rules are Cilium (CiliumNetworkPolicy): every pod of the release starts
+# at deny, then the rules below and in templates/networkpolicies.yaml allow
+# what it uses. Off only on a cluster whose CNI is not Cilium.
+networkPolicy:
+  enabled: true
+  # The CloudNativePG operator's namespace; it reads each instance's status.
+  cnpgNamespace: cnpg-system
+  # Egress rules appended to the api (S3, the Auth0 JWKS, the Cloudflare
+  # API for cache purges) and to work (S3). Production: https to the
+  # internet. Local points them at the gateway and the mocks.
+  apiEgress:
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+  workEgress:
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+
+# Production: Cloudflare's tunnel is the only way in. The tunnel's routes
+# live in Cloudflare (infra/cloudflare), not here. They must send
+#   /api/*  and  /m/*  ->  http://api.<namespace>.svc:8080
+#   everything else    ->  http://web.<namespace>.svc:8080
+# cloudflared needs aws.roles.secrets: the token syncs from externalSecretPath.
+tunnel:
+  enabled: true
+  replicas: 2
+  image:
+    repository: cloudflare/cloudflared
+    tag: "2026.12.0"
+    digest: "sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254"
+    pullPolicy: IfNotPresent
+  # Secrets Manager entry whose `token` property is the tunnel token.
+  externalSecretPath: yoububl/cloudflare-tunnel
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# Gateway API routes, local only: production has no Gateway.
+ingress:
+  enabled: false
+  gateway: public
+  gatewayNamespace: kube-system
+  httpsSectionName: https
+  # Redirects http to https on the same host. Empty: no redirect route.
+  httpSectionName: http
+  host: ""
+
+# A CA the Go containers trust besides the system bundle, for outbound TLS to
+# the local Auth0 mock and the local AWS. Local only.
+extraTrustedCA:
+  secretName: ""
+  key: ca.crt
+
+# Secrets synced from AWS Secrets Manager in the app's account, through the
+# yoububl-aws SecretStore (needs aws.roles.secrets). Each entry becomes a
+# Secret of that name holding every property at the path:
+#   secrets:
+#     - name: yoububl-cloudflare
+#       path: yoububl/cloudflare
+externalSecrets:
+  enabled: true
+  refreshInterval: 1h
+  secrets: []

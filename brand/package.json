@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node measure.mjs && node render.mjs construction.svg construction.png 1400"
+    "build": "node measure.mjs && node render.mjs construction.svg construction.png 1400 && node icons.mjs",
+    "icons": "node icons.mjs"
   },
   "dependencies": {
     "opentype.js": "1.3.4",

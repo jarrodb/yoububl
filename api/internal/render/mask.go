@@ -118,8 +118,8 @@ func dilate(m *Mask, r int) *Mask {
 func erode(m *Mask, r int) *Mask { return dilate(m.invert(), r).invert() }
 
 // fillHoles adds every unset pixel that cannot reach the mask's bounding box
-// border without crossing the mask. It returns the filled mask and the holes.
-func fillHoles(m *Mask) (filled, holes *Mask) {
+// border without crossing the mask.
+func fillHoles(m *Mask) *Mask {
 	b := m.Bounds().Inset(-1).Intersect(image.Rect(0, 0, m.W, m.H))
 	outside := newMask(m.W, m.H)
 	var q []int
@@ -151,15 +151,14 @@ func fillHoles(m *Mask) (filled, holes *Mask) {
 		push(x, y+1)
 		push(x, y-1)
 	}
-	filled, holes = m.clone(), newMask(m.W, m.H)
+	filled := m.clone()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			i := y*m.W + x
 			if !m.Pix[i] && !outside.Pix[i] {
 				filled.Pix[i] = true
-				holes.Pix[i] = true
 			}
 		}
 	}
-	return filled, holes
+	return filled
 }

@@ -182,7 +182,7 @@ func TestWasmParity(t *testing.T) {
 	}
 	dir := t.TempDir()
 	wasm := filepath.Join(dir, "render.wasm")
-	build := exec.Command("go", "build", "-o", wasm, "../../cmd/render")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", wasm, "../../cmd/render")
 	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build wasm: %v\n%s", err, out)
@@ -192,12 +192,12 @@ func TestWasmParity(t *testing.T) {
 		abs, _ := filepath.Abs(p)
 		specs = append(specs, abs)
 	}
-	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	goroot, err := exec.CommandContext(t.Context(), "go", "env", "GOROOT").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	args := append([]string{filepath.Join(strings.TrimSpace(string(goroot)), "lib", "wasm", "wasm_exec_node.js"), wasm, "-out", dir}, specs...)
-	run := exec.Command(node, args...)
+	run := exec.CommandContext(t.Context(), node, args...)
 	run.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")} // the wasm runtime caps argv plus env size
 	out, err := run.Output()
 	if err != nil {

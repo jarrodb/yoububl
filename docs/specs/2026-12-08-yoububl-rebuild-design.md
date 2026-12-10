@@ -46,7 +46,7 @@ Screens: Funnies (New and Top), Make (the builder), Upload. The top bar holds th
 | Tail | solid; base one side stroke; tip on the y descender (-150); left edge vertical from where the bottom-left corner ends | |
 
 - Copying the o's 154.5 side strokes gave a 211 by 306 counter that read as a phone. The single stroke with optical correction gives 270 by 306.
-- The generator lives in `brand/` (`npm ci && npm run build`): it measures the font, applies the rules, and writes `wordmark.svg`, `icon.svg`, `construction.svg`, and `metrics.json`. `RF` sets the corner value and `TAIL` the tail; changing either, or the font, means rerunning it. Favicon sizes come from `icon.svg` in phase 1.
+- The generator lives in `brand/` (`npm ci && npm run build`): it measures the font, applies the rules, and writes `wordmark.svg`, `icon.svg`, `construction.svg`, and `metrics.json`. `RF` sets the corner value and `TAIL` the tail; changing either, or the font, means rerunning it. `npm run icons` writes the favicon and app icons into `web/public` from `icon.svg`.
 - App icon: the bubble in white on blue. Favicon: the blue bubble.
 - Interface type is the system stack. Bubble lettering is set per area (see Lettering).
 
@@ -214,7 +214,7 @@ Same shape as pryr and mdm (`~/.local/dev/mdm`, AGENTS.md "Hard rules"):
   - `infra/aws`: state bucket bootstrap, the private bucket with `originals/`, `cleared/`, and `renders/` prefixes, its KMS key, the CNPG backup bucket, Secrets Manager, and IRSA roles for `api` and `work` scoped to the bucket.
   - `infra/cloudflare`: tunnel, routes, DNS, and cache rules for the image paths under `/api`, with dev and prod states.
   - `infra/auth0`: see Auth.
-- Locally: kind cluster `yoububl` on its own loopback IP and Tilt on its own port, so it runs beside the pryr and mdm clusters. Tilt uses `dev/.kubeconfig` with only the kind context and installs Cilium (Gateway API), cert-manager with a self-signed dev CA, CNPG, `helm/aws` (moto) for S3, and the Auth0 mock at `auth.yoububl.test`. CoreDNS is patched so `*.yoububl.test` resolves in the cluster. Infra versions are pinned in `dev/versions.env`. The justfile follows mdm's: check, kind, hosts, up, down, tilt, status, lint, test, e2e, gen.
+- Locally: kind cluster `yoububl` on its own LAN address (`172.31.255.228`, overridable at creation) and Tilt on its own port (10364), so it runs beside the pryr and mdm clusters. Tilt uses `dev/.kubeconfig` with only the kind context and installs Cilium (Gateway API), cert-manager with a self-signed dev CA, CNPG, `helm/aws` (moto) for S3 at `aws.yoububl.test` through the gateway so presigned URLs resolve in the browser (the API uses path-style addressing when `YOUBUBL_S3_ENDPOINT` is set), and the Auth0 mock at `auth.yoububl.test`. CoreDNS is patched so `*.yoububl.test` resolves in the cluster. Infra versions are pinned in `dev/versions.env`. The justfile follows mdm's: check, kind, hosts, up, down, tilt, status, lint, test, e2e, gen.
 
 ## Phases
 
