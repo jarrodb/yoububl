@@ -4,13 +4,16 @@ tunnel, not a Gateway. The tunnel's routes, DNS records, and cache rules live
 in infra/cloudflare (remotely managed); they point at the Services:
   /api/*, /m/*   ->  http://api:8080
   everything else ->  http://web:8080
-The token syncs from the app's AWS account through the yoububl-aws store.
+The token syncs from the app's AWS account through the yoububl-aws store, or
+comes from tunnel.existingSecret (key `token`), as the local demo does.
 */ -}}
 {{- if .Values.tunnel.enabled }}
-{{- if not .Values.aws.roles.secrets }}
-{{- fail "tunnel.enabled requires aws.roles.secrets (the yoububl-aws SecretStore)" }}
-{{- end }}
 {{- $name := "cloudflared" }}
+{{- $secret := .Values.tunnel.existingSecret | default "cloudflare-tunnel" }}
+{{- if not .Values.tunnel.existingSecret }}
+{{- if not .Values.aws.roles.secrets }}
+{{- fail "tunnel.enabled requires aws.roles.secrets (the yoububl-aws SecretStore) or tunnel.existingSecret" }}
+{{- end }}
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -31,6 +34,7 @@ spec:
       remoteRef:
         key: {{ .Values.tunnel.externalSecretPath }}
         property: token
+{{- end }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -82,7 +86,7 @@ spec:
             - name: TUNNEL_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: cloudflare-tunnel
+                  name: {{ $secret }}
                   key: token
           securityContext:
             {{- include "yoububl.containerSecurityContext" . | nindent 12 }}

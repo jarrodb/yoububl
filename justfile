@@ -380,6 +380,39 @@ gen: _web-deps
     cd api && go run ./cmd/yoububl openapi -o openapi.yaml
     cd web && npm run gen
 
+# yoububl.com through a Cloudflare tunnel whose connector runs in this
+# cluster. `up` applies infra/cloudflare (tunnel, routes, DNS; extra args go
+# to `tofu apply`, e.g. -auto-approve), stores the connector token as the
+# cloudflare-tunnel Secret, and has Tilt run cloudflared. `down` stops the
+# connector here; the tunnel and DNS stay for production. Reads
+# CLOUDFLARE_API_TOKEN from ~/.local/secrets/yoububl/cloudflare.env; the
+# state sits beside it, out of the repo.
+# Serve yoububl.com from this cluster (up) or stop (down)
+tunnel action="up" *args: _context-guard _ensure-context
+    #!/usr/bin/env bash
+    set -euo pipefail
+    secrets="$HOME/.local/secrets/yoububl"
+    values=./dev/values-tunnel.yaml
+    case "{{action}}" in
+        up)
+            set -a; . "$secrets/cloudflare.env"; set +a
+            tofu=(tofu)
+            command -v tofu >/dev/null || tofu=(nix shell nixpkgs#opentofu -c tofu)
+            "${tofu[@]}" -chdir=infra/cloudflare init -input=false -backend-config="path=$secrets/cloudflare.tfstate" >/dev/null
+            "${tofu[@]}" -chdir=infra/cloudflare apply {{args}}
+            token=$("${tofu[@]}" -chdir=infra/cloudflare output -raw tunnel_token)
+            kubectl -n {{namespace}} create secret generic cloudflare-tunnel \
+                --from-literal=token="$token" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+            printf 'tunnel:\n  enabled: true\n  replicas: 1\n  existingSecret: cloudflare-tunnel\n' > "$values"
+            echo "Tunnel configured. Tilt now deploys cloudflared; https://yoububl.com answers once it connects."
+            ;;
+        down)
+            rm -f "$values"
+            echo "Tilt removes cloudflared; yoububl.com stops answering. Tunnel and DNS are kept."
+            ;;
+        *) echo "usage: just tunnel [up|down] [tofu apply args]"; exit 1 ;;
+    esac
+
 # Cert ops: extract / trust the local dev CA so *.{{domain_dev}} is trusted by
 # the host without -k. `trust` installs the CA into the host's system trust
 # store (macOS Keychain or Linux update-ca-certificates), or prints the Nix

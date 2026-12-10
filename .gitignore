@@ -45,3 +45,9 @@ api/tmp/
 *.tfstate.*
 *.tfvars
 backend.hcl
+
+# OpenTofu working files (state lives outside the repo)
+infra/**/.terraform/
+
+# Written by `just tunnel up`
+dev/values-tunnel.yaml

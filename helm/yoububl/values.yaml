@@ -199,6 +199,9 @@ tunnel:
     pullPolicy: IfNotPresent
   # Secrets Manager entry whose `token` property is the tunnel token.
   externalSecretPath: yoububl/cloudflare-tunnel
+  # A Secret already in the namespace with the token under `token`; when set,
+  # no ExternalSecret is made. `just tunnel up` uses it locally.
+  existingSecret: ""
   resources:
     requests:
       cpu: 10m

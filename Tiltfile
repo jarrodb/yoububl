@@ -210,15 +210,23 @@ custom_build(
     disable_push=True,
 )
 
+# `just tunnel up` writes dev/values-tunnel.yaml (gitignored) to run the
+# cloudflared connector for yoububl.com here; `just tunnel down` removes it.
+TUNNEL_VALUES = './dev/values-tunnel.yaml'
+watch_file(TUNNEL_VALUES)
+app_values = [
+    '--values=./helm/yoububl/values.yaml',
+    '--values=./helm/yoububl/values-local.yaml',
+]
+if os.path.exists(TUNNEL_VALUES):
+    app_values.append('--values=' + TUNNEL_VALUES)
+
 # api and work share the api image; the chart sets api.image only.
 helm_resource(
     'yoububl',
     './helm/yoububl',
     namespace=NAMESPACE,
-    flags=[
-        '--values=./helm/yoububl/values.yaml',
-        '--values=./helm/yoububl/values-local.yaml',
-    ],
+    flags=app_values,
     deps=['./helm/yoububl'],
     image_deps=[
         'ghcr.io/jarrodb/yoububl/api',
