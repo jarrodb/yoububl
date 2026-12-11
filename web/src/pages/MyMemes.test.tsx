@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MemeDetail } from '../api/saved'
+import type { MemeDetail, MyMeme } from '../api/saved'
 import { problem, stubApi } from '../test/api'
 import type { Recorded } from '../test/api'
 import { setAuth } from '../test/auth0'
@@ -22,6 +22,7 @@ function meme(id: string, over: Partial<MemeDetail> = {}): MemeDetail {
     parent_id: null,
     featured: false,
     available: true,
+    board: null,
     mine: true,
     status: 'published',
     hidden_reason: null,
@@ -32,7 +33,7 @@ function meme(id: string, over: Partial<MemeDetail> = {}): MemeDetail {
 
 let calls: Recorded[]
 
-function open(pages: Record<string, { items: MemeDetail[]; next_cursor: string | null }>, extra: (r: Recorded) => Response | undefined = () => undefined) {
+function open(pages: Record<string, { items: MyMeme[]; next_cursor: string | null }>, extra: (r: Recorded) => Response | undefined = () => undefined) {
   calls = []
   stubApi((r) => {
     calls.push(r)
@@ -147,5 +148,61 @@ describe('MyMemes', () => {
       </MemoryRouter>,
     )
     expect(await screen.findByText('Your memes did not load')).toBeInTheDocument()
+  })
+
+  describe('board memes', () => {
+    it('shows the board name, linked, on a board meme', async () => {
+      open({ first: { items: [meme('memeAAAA', { board: { id: 'brd00001', name: 'Friday strips' } })], next_cursor: null } })
+      const line = await screen.findByText('Friday strips')
+      expect(line.closest('a')).toHaveAttribute('href', '/b/brd00001')
+    })
+
+    it('shows a restricted item with the board, the status and Delete only', async () => {
+      open({
+        first: {
+          items: [{ id: 'memeRRRR', status: 'hidden', created_at: '2026-12-10T10:00:00Z', board: { id: 'brd00001', name: 'Friday strips' }, restricted: true }],
+          next_cursor: null,
+        },
+      })
+      expect(await screen.findByText(/Hidden\. You are no longer a member of Friday strips, so you cannot open this meme/)).toBeInTheDocument()
+      expect(screen.queryByRole('img')).not.toBeInTheDocument()
+      // Nothing to open: no link to the meme, none to the board.
+      expect(screen.queryByRole('link', { name: /Open meme/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: /Friday strips/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Delete meme in Friday strips/ })).toBeInTheDocument()
+    })
+
+    it('deletes a restricted item with the same inline confirm', async () => {
+      open(
+        {
+          first: {
+            items: [{ id: 'memeRRRR', status: 'published', created_at: '2026-12-10T10:00:00Z', board: { id: 'brd00001', name: 'Friday strips' }, restricted: true }],
+            next_cursor: null,
+          },
+        },
+        (r) => (r.method === 'DELETE' ? new Response(null, { status: 204 }) : undefined),
+      )
+      await userEvent.click(await screen.findByRole('button', { name: /^Delete meme in/ }))
+      await userEvent.click(screen.getByRole('button', { name: 'Delete meme' }))
+      await waitFor(() => {
+        expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+      })
+      expect(calls.find((c) => c.method === 'DELETE')?.path).toBe('/api/v1/memes/memeRRRR')
+    })
+
+    it('asks for the list again once when a board meme image fails', async () => {
+      const { container } = open({ first: { items: [meme('memeAAAA', { board: { id: 'brd00001', name: 'Friday strips' } })], next_cursor: null } })
+      await screen.findByText('Friday strips')
+      const lists = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/me/memes').length
+      expect(lists()).toBe(1)
+      const img = container.querySelector('img')
+      expect(img).not.toBeNull()
+      fireEvent.error(img ?? document.body)
+      await waitFor(() => {
+        expect(lists()).toBe(2)
+      })
+      fireEvent.error(img ?? document.body)
+      expect(lists()).toBe(2)
+    })
   })
 })

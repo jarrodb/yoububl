@@ -1,16 +1,20 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { COLUMN_SIZES, imageFallback, imageSrcSet } from '../api/saved'
+import { boardPath } from '../api/boards'
+import { COLUMN_SIZES, imageFallback, imageSrcSet, memeBoard } from '../api/saved'
 import type { MemeDetail } from '../api/saved'
 import { creditLine } from '../api/sources'
 import { useMeme } from '../api/useMeme'
 import { EmptyState } from '../shell/EmptyState'
 import { usePageTitle } from '../shell/usePageTitle'
+import { useSignedImages } from '../shell/useSignedImages'
 import { DeleteMeme } from './meme/DeleteMeme'
 import { ReportForm } from './meme/ReportForm'
 import { ShareSheet } from './meme/ShareSheet'
 import { NotFound } from './NotFound'
+
+const noop = () => undefined
 
 function openedByASave(state: unknown): boolean {
   return typeof state === 'object' && state !== null && 'share' in state && state.share === true
@@ -19,7 +23,7 @@ function openedByASave(state: unknown): boolean {
 export function Meme() {
   const { id = '' } = useParams()
   const { isLoading, isAuthenticated } = useAuth0()
-  const meme = useMeme(id, !isLoading, isAuthenticated)
+  const { meme, refetch } = useMeme(id, !isLoading, isAuthenticated)
   usePageTitle(meme.status === 'ready' ? titleOf(meme.meme) : 'Meme')
   if (meme.status === 'missing') return <NotFound />
   if (meme.status === 'error') {
@@ -32,7 +36,7 @@ export function Meme() {
       </p>
     )
   }
-  return <Loaded key={id} meme={meme.meme} />
+  return <Loaded key={id} meme={meme.meme} refetch={refetch} />
 }
 
 function titleOf(m: MemeDetail): string {
@@ -52,7 +56,7 @@ function statusNote(m: MemeDetail): string | null {
   return reason ? `${head} ${reason}` : head
 }
 
-function Loaded({ meme }: { meme: MemeDetail }) {
+function Loaded({ meme, refetch }: { meme: MemeDetail; refetch: () => Promise<string | null> }) {
   const { isAuthenticated } = useAuth0()
   const navigate = useNavigate()
   const location = useLocation()
@@ -61,6 +65,15 @@ function Loaded({ meme }: { meme: MemeDetail }) {
   const [sheet, setSheet] = useState(openedBySave)
   const [reporting, setReporting] = useState(false)
   const reportTrigger = useRef<HTMLButtonElement>(null)
+  const board = memeBoard(meme)
+  // A board meme's image URL is signed and runs out; ask for fresh ones after a long absence or a failed image.
+  const onImageError = useSignedImages(
+    board
+      ? () => {
+          void refetch()
+        }
+      : noop,
+  )
 
   // Anyone can open the link and image only while the meme is available: published, from a panel still approved.
   const visible = meme.available
@@ -93,13 +106,19 @@ function Loaded({ meme }: { meme: MemeDetail }) {
         </div>
       </div>
 
+      {board && (
+        <p className="board-link">
+          In <Link to={boardPath(board.id)}>{board.name}</Link>
+        </p>
+      )}
+
       {note && (
         <p className="notice-block" role="status">
           {note}
         </p>
       )}
 
-      {sheet && visible && <ShareSheet id={meme.id} image={meme.image} focusOnOpen={openedBySave} />}
+      {sheet && visible && <ShareSheet id={meme.id} image={meme.image} focusOnOpen={openedBySave} board={board} refreshImage={refetch} />}
 
       {visible && (
         <img
@@ -113,6 +132,7 @@ function Loaded({ meme }: { meme: MemeDetail }) {
           loading="eager"
           decoding="async"
           fetchPriority="high"
+          onError={board ? onImageError : undefined}
         />
       )}
       <p className="credit">

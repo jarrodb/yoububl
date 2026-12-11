@@ -1,6 +1,7 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { useEffect, useState } from 'react'
 import { fetchMeme } from '../../api/saved'
+import { memeBoard } from '../../api/saved'
 import type { MemeDetail } from '../../api/saved'
 import type { SourceView } from '../../api/sources'
 import type { PlacedBubble } from './added'
@@ -11,6 +12,10 @@ export interface Seed {
   texts: string[]
   added: PlacedBubble[]
   parentId: string | null
+  /** The board to save to. Undefined: no opinion, so ?board= applies. */
+  board?: string | null
+  /** A remix of a board meme saves to its board and cannot change it. */
+  boardLocked?: boolean
 }
 
 /** A saved meme's content laid out on a panel's areas, in the panel's order. */
@@ -27,6 +32,8 @@ export function seedFromMeme(meme: MemeDetail, source: SourceView): Seed {
       text: b.text,
     })),
     parentId: meme.id,
+    board: memeBoard(meme)?.id,
+    boardLocked: memeBoard(meme) !== null,
   }
 }
 
@@ -40,8 +47,8 @@ const GONE = 'That meme is not available, so this starts from the blank panel.'
  * The builder's starting point. A draft kept across sign-in wins; else the
  * meme named by ?from, which must be made from this panel; else a blank panel.
  */
-export function useSeed(source: SourceView, from: string | null): SeedState {
-  const [draft] = useState(() => peekDraft(source.id, from))
+export function useSeed(source: SourceView, from: string | null, entry: string | null): SeedState {
+  const [draft] = useState(() => peekDraft(source.id, from, entry))
   const { isLoading, isAuthenticated } = useAuth0()
   // Keyed by what was asked, so a new id or session reads as loading without a reset in the effect.
   // The author alone can read a hidden meme, so the ask waits for sign-in to settle and repeats when it flips.

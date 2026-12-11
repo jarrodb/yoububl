@@ -129,3 +129,16 @@ egress policy must allow both or the pod loses DNS.
         - port: "5432"
           protocol: TCP
 {{- end }}
+
+{{/*
+The Secret that holds the image signing key: the one the chart writes from
+api.imageSigning.devKey (local), or api.imageSigning.existingSecret, which
+production must name.
+*/}}
+{{- define "yoububl.imageSigningSecret" -}}
+{{- if .Values.api.imageSigning.devKey -}}
+image-signing
+{{- else -}}
+{{- required "api.imageSigning.existingSecret is required (a Secret holding the signing key), or set api.imageSigning.devKey for a local cluster" .Values.api.imageSigning.existingSecret -}}
+{{- end -}}
+{{- end }}

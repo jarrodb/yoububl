@@ -68,6 +68,11 @@ spec:
               value: {{ .Values.api.config.share.webOrigin | default (printf "http://web:%v" .Values.web.service.port) | quote }}
             - name: YOUBUBL_PUBLIC_URL
               value: {{ required "api.config.share.publicUrl is required" .Values.api.config.share.publicUrl | quote }}
+            - name: YOUBUBL_IMAGE_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "yoububl.imageSigningSecret" . }}
+                  key: {{ .Values.api.imageSigning.secretKey }}
             - name: YOUBUBL_LOG_LEVEL
               value: {{ .Values.api.config.logLevel | quote }}
             {{- include "yoububl.s3Env" . | nindent 12 }}

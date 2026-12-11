@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -54,6 +55,11 @@ func (f fakeMemes) GetDetail(ctx context.Context, id string, _ *uuid.UUID) (meme
 	return memes.Detail{Meme: m, Status: memes.StatusPublished, Available: true}, nil
 }
 
+// stubBoards stands in where no board is used; any call panics.
+type stubBoards struct{ server.BoardStore }
+
+var testSigningKey = bytes.Repeat([]byte("k"), 32)
+
 func TestMemes(t *testing.T) {
 	t.Parallel()
 	year := 1924
@@ -65,7 +71,7 @@ func TestMemes(t *testing.T) {
 	require.NoError(t, err)
 	h, err := server.New(server.Deps{
 		Log: log, DB: pingFunc(func(context.Context) error { return nil }),
-		Memes: ms, Objects: fakeObjects{"renders/a.png": "PNGDATA"},
+		Memes: ms, Boards: stubBoards{}, ImageSigningKey: testSigningKey, Objects: fakeObjects{"renders/a.png": "PNGDATA"},
 	})
 	require.NoError(t, err)
 

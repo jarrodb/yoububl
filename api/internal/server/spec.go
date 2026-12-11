@@ -111,6 +111,7 @@ func (h *handlers) spec() apispec.Spec {
 				{
 					Status: http.StatusUnprocessableEntity,
 					Description: "The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, " +
+						"bad_board (not a member of board_id), parent_board (a remix of a board meme must go to its board), area_unusable, " +
 						"or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit " +
 						"(the panel's balloons first, then the added bubbles).",
 					Body: problem.Problem{}, ContentType: problem.ContentType,
@@ -169,11 +170,13 @@ func (h *handlers) spec() apispec.Spec {
 		}, http.StatusNoContent, h.reportMeme),
 
 		apispec.PathQuery(apispec.Op{
-			ID: "getMemeImage", Method: http.MethodGet, Path: "/api/v1/memes/{id}/image", Tag: "memes",
+			ID: "getMemeImage", CacheControl: privateImage, Method: http.MethodGet, Path: "/api/v1/memes/{id}/image", Tag: "memes",
 			Summary: "Meme image",
 			Description: "The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. " +
 				"A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. " +
-				"A hidden or removed meme's image answers 404 to everyone.",
+				"A hidden or removed meme's image answers 404 to everyone. " +
+				"A board meme's image needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store. " +
+				"Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.",
 			Returns:   "The PNG, or the JPEG when w is set.",
 			BlobType:  "image/png",
 			Responses: []apispec.Response{badRequest, memeNotFound, {Status: http.StatusOK, Description: "The PNG, or the JPEG when w is set.", Body: apispec.Binary{}, ContentType: "image/jpeg"}},
@@ -218,10 +221,136 @@ func (h *handlers) spec() apispec.Spec {
 		apispec.Query(apispec.Op{
 			ID: "listMyMemes", CacheControl: noStore, Method: http.MethodGet, Path: mePath + "/memes", Tag: "me", Bearer: true,
 			Summary:     "The caller's memes",
-			Description: "Every meme the caller saved, newest first, in every status, in cursor pages.",
+			Description: "Every meme the caller saved, newest first, in every status, in cursor pages. A board meme the caller can no longer open, since they left its board, is a short item with restricted true; they can still delete it.",
 			Returns:     "One page of memes.",
 			Responses:   []apispec.Response{badRequest, unauthorized},
 		}, http.StatusOK, h.listMyMemes),
+
+		apispec.Body(apispec.Op{
+			ID: "createBoard", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/boards", Tag: "boards", Bearer: true,
+			Summary:     "Make a board",
+			Description: "Makes a board the caller owns. A user owns at most 20.",
+			Returns:     "The board.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized, suspended,
+				{
+					Status: http.StatusUnprocessableEntity, Description: "bad_name or board_limit.",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusCreated, h.createBoard),
+
+		apispec.Query(apispec.Op{
+			ID: "listMyBoards", CacheControl: noStore, Method: http.MethodGet, Path: mePath + "/boards", Tag: "me", Bearer: true,
+			Summary:     "The caller's boards",
+			Description: "The boards the caller belongs to, most recently joined first, in cursor pages.",
+			Returns:     "One page of boards.",
+			Responses:   []apispec.Response{badRequest, unauthorized},
+		}, http.StatusOK, h.listMyBoards),
+
+		apispec.Path(apispec.Op{
+			ID: "getBoard", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/boards/{id}", Tag: "boards", Bearer: true,
+			Summary:     "Get a board",
+			Description: "A board the caller belongs to. Any other board answers 404, whether it exists or not.",
+			Returns:     "The board.",
+			Responses:   []apispec.Response{badRequest, unauthorized, boardNotFound},
+		}, http.StatusOK, h.getBoard),
+
+		apispec.Path(apispec.Op{
+			ID: "deleteBoard", CacheControl: noStore, Method: http.MethodDelete, Path: "/api/v1/boards/{id}", Tag: "boards", Bearer: true,
+			Summary:     "Delete a board",
+			Description: "Deletes the caller's board with its memes, members and invites, and the memes' stored images. A suspended owner may.",
+			Returns:     "The board is gone.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notOwner, boardNotFound},
+		}, http.StatusNoContent, h.deleteBoard),
+
+		apispec.PathQuery(apispec.Op{
+			ID: "listBoardMemes", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/boards/{id}/memes", Tag: "boards", Bearer: true,
+			Summary:     "A board's memes",
+			Description: "The board's memes, newest first, in cursor pages: the published ones and the caller's own in any status. Image URLs are signed and expire after about 10 minutes.",
+			Returns:     "One page of memes.",
+			Responses:   []apispec.Response{badRequest, unauthorized, boardNotFound},
+		}, http.StatusOK, h.listBoardMemes),
+
+		apispec.Path(apispec.Op{
+			ID: "listBoardMembers", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/boards/{id}/members", Tag: "boards", Bearer: true,
+			Summary:     "A board's members",
+			Description: "The owner first, then by when they joined.",
+			Returns:     "The members.",
+			Responses:   []apispec.Response{badRequest, unauthorized, boardNotFound},
+		}, http.StatusOK, h.listBoardMembers),
+
+		apispec.Path(apispec.Op{
+			ID: "removeBoardMember", CacheControl: noStore, Method: http.MethodDelete, Path: "/api/v1/boards/{id}/members/{handle}", Tag: "boards", Bearer: true,
+			Summary: "Remove a member",
+			Description: "The owner removes a member, and any member leaves by removing themself. The owner cannot leave (owner_cannot_leave): they delete the board. " +
+				"A removed member's memes stay in the board. A suspended user may do either.",
+			Returns: "The member is gone.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized, notOwner, boardNotFound,
+				{
+					Status: http.StatusUnprocessableEntity, Description: "The owner tried to leave (owner_cannot_leave).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusNoContent, h.removeBoardMember),
+
+		apispec.PathBody(apispec.Op{
+			ID: "createBoardInvite", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/boards/{id}/invites", Tag: "boards", Bearer: true,
+			Summary:     "Make an invite",
+			Description: "Makes an invite link to the caller's board, good for any number of joins until it expires (1, 7 or 30 days) or is revoked. The token is in the answer only. A board has at most 20 open invites.",
+			Returns:     "The invite.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized, suspended, notOwner, boardNotFound,
+				{
+					Status: http.StatusUnprocessableEntity, Description: "bad_expiry or invite_limit.",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusCreated, h.createBoardInvite),
+
+		apispec.Path(apispec.Op{
+			ID: "listBoardInvites", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/boards/{id}/invites", Tag: "boards", Bearer: true,
+			Summary:     "A board's open invites",
+			Description: "The owner's view of the invites not revoked and not expired, newest first, without tokens.",
+			Returns:     "The invites.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notOwner, boardNotFound},
+		}, http.StatusOK, h.listBoardInvites),
+
+		apispec.Path(apispec.Op{
+			ID: "revokeBoardInvite", CacheControl: noStore, Method: http.MethodDelete, Path: "/api/v1/boards/{id}/invites/{invite_id}", Tag: "boards", Bearer: true,
+			Summary:     "Revoke an invite",
+			Description: "Revokes an invite of the caller's board; revoking twice is the same. Members who joined stay. An invite of another board answers 404.",
+			Returns:     "The invite is revoked.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notOwner, boardNotFound},
+		}, http.StatusNoContent, h.revokeBoardInvite),
+
+		apispec.Path(apispec.Op{
+			ID: "getInvite", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/invites/{token}", Tag: "boards", Bearer: true,
+			Summary:     "Preview an invite",
+			Description: "The board an invite link is for, without a token or with one. member is whether the caller already belongs to it.",
+			Returns:     "The invite.",
+			Responses:   []apispec.Response{badRequest, inviteGone},
+		}, http.StatusOK, h.getInvite),
+
+		apispec.Path(apispec.Op{
+			ID: "joinInvite", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/invites/{token}/join", Tag: "boards", Bearer: true,
+			Summary:     "Join a board",
+			Description: "Joins the board an open invite is for, and answers with the board; a member who joins again gets the board too. Needs a handle (handle_required).",
+			Returns:     "The board.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized,
+				{
+					Status: http.StatusForbidden, Description: "The account is suspended (suspended) or has no handle (handle_required).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				inviteGone,
+				{
+					Status: http.StatusConflict, Description: "The board has 200 members (board_full).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusOK, h.joinInvite),
 
 		apispec.Get(apispec.Op{
 			ID: "deleteMe", Method: http.MethodDelete, Path: mePath, Tag: "me", Bearer: true,
@@ -254,6 +383,18 @@ var (
 	}
 	memeNotFound = apispec.Response{
 		Status: http.StatusNotFound, Description: "No such meme, or it is not published (not_found).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	boardNotFound = apispec.Response{
+		Status: http.StatusNotFound, Description: "No such board, or the caller does not belong to it (not_found).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	notOwner = apispec.Response{
+		Status: http.StatusForbidden, Description: "The caller is a member, not the owner (not_owner),.",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	inviteGone = apispec.Response{
+		Status: http.StatusNotFound, Description: "The invite is unknown, expired or revoked (invite_gone).",
 		Body: problem.Problem{}, ContentType: problem.ContentType,
 	}
 	notFound = apispec.Response{

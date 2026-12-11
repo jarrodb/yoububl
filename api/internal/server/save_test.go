@@ -41,8 +41,10 @@ type memObjects struct {
 	data  map[string][]byte
 	types map[string]string
 	gets  map[string]int
-	// onGet, when set, runs before every Get returns.
+	// onGet, when set, runs before every Get returns; onPut before every Put
+	// stores.
 	onGet func(key string)
+	onPut func(key string)
 }
 
 func newMemObjects() *memObjects {
@@ -66,6 +68,12 @@ func (o *memObjects) Get(_ context.Context, key string) (*storage.Object, error)
 }
 
 func (o *memObjects) Put(_ context.Context, key, contentType string, body io.Reader, _ int64) error {
+	o.mu.Lock()
+	hook := o.onPut
+	o.mu.Unlock()
+	if hook != nil {
+		hook(key)
+	}
 	b, err := io.ReadAll(body)
 	if err != nil {
 		return err
@@ -173,6 +181,8 @@ type saveEnv struct {
 	src     sources.Seeded
 	// offset moves the memes repo's clock ahead of the wall clock.
 	offset atomic.Int64
+	// skew moves the clock signed URLs follow.
+	skew atomic.Int64
 	// web counts the index fetches, those it answered in full, and can be
 	// made to fail. index is the page it serves; its ETag is the page's hash.
 	webHits atomic.Int32
@@ -183,6 +193,8 @@ type saveEnv struct {
 
 type saveOptions struct {
 	renderBudget int
+	// logTo, when set, receives the server's log.
+	logTo io.Writer
 	// wrapMemes wraps the memes store the server reads and writes through.
 	wrapMemes func(*memes.Repo) server.MemeStore
 }
@@ -226,7 +238,11 @@ func newSaveEnv(t *testing.T, opts saveOptions) *saveEnv {
 	first := indexWith("app-1")
 	e.index.Store(&first)
 
-	log, err := logging.NewWriter(io.Discard, "")
+	logOut := io.Discard
+	if opts.logTo != nil {
+		logOut = opts.logTo
+	}
+	log, err := logging.NewWriter(logOut, "")
 	require.NoError(t, err)
 	var store server.MemeStore = e.repo
 	if opts.wrapMemes != nil {
@@ -234,13 +250,15 @@ func newSaveEnv(t *testing.T, opts saveOptions) *saveEnv {
 	}
 	h, err := server.New(server.Deps{
 		Log: log, DB: pingFunc(func(context.Context) error { return nil }),
-		Sources: sources.New(e.pool), Memes: store, Objects: e.objects, Users: users.New(e.pool), Validator: saveTokens,
+		Sources: sources.New(e.pool), Memes: store, Boards: e.repo, ImageSigningKey: testSigningKey, Clock: e.clock, Objects: e.objects, Users: users.New(e.pool), Validator: saveTokens,
 		WebOrigin: web.URL, PublicURL: publicURL, RenderBudget: opts.renderBudget,
 	})
 	require.NoError(t, err)
 	e.h = h
 	return e
 }
+
+func (e *saveEnv) clock() time.Time { return time.Now().Add(time.Duration(e.skew.Load())) }
 
 func (e *saveEnv) do(method, path, token string, body any) *httptest.ResponseRecorder {
 	var rd io.Reader = http.NoBody

@@ -41,7 +41,7 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) user(t *testing.T, role string) users.User {
 	t.Helper()
-	u, err := e.users.Resolve(context.Background(), "https://auth.test/", fmt.Sprintf("sub-%d", e.n.Add(1)), role)
+	u, err := e.users.Resolve(t.Context(), "https://auth.test/", fmt.Sprintf("sub-%d", e.n.Add(1)), role)
 	require.NoError(t, err)
 	return u
 }
@@ -60,7 +60,7 @@ func (e *env) meme(author uuid.UUID) memes.NewMeme {
 
 func (e *env) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
-	_, err := e.pool.Exec(context.Background(), sql, args...)
+	_, err := e.pool.Exec(t.Context(), sql, args...)
 	require.NoError(t, err)
 }
 
@@ -101,11 +101,71 @@ func TestCreateAndDetail(t *testing.T) {
 	_, _, err = repo.Create(ctx, missing)
 	require.ErrorIs(t, err, memes.ErrBadParent)
 
-	// A parent that is no longer published is not shown as one.
+	// A parent that is no longer published is shown as one to its author, who
+	// may still see it, and to no one else.
 	e.exec(t, `UPDATE memes SET status = 'hidden' WHERE id = $1`, parent.ID)
 	got, err = repo.GetDetail(ctx, got.ShortID, &author.ID)
 	require.NoError(t, err)
+	require.NotNil(t, got.ParentShortID)
+	assert.Equal(t, parent.ShortID, *got.ParentShortID)
+	stranger := e.user(t, "user")
+	got, err = repo.GetDetail(ctx, got.ShortID, &stranger.ID)
+	require.NoError(t, err)
 	assert.Nil(t, got.ParentShortID)
+}
+
+func TestParentIsNamedOnlyToThoseWhoMaySeeIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+	repo := memes.New(e.pool)
+	parentAuthor, child := e.user(t, "user"), e.user(t, "user")
+	otherSrc, err := sources.New(e.pool).UpsertSeed(ctx, sources.Seed{
+		Ref: "other", Title: "Other", Width: 400, Height: 300, Keys: sources.Keys{Original: "o.png"},
+		Areas: []sources.Area{{Seed: &[2]float64{0.5, 0.5}, Tolerance: 8}},
+	})
+	require.NoError(t, err)
+	pn := e.meme(parentAuthor.ID)
+	pn.SourceID = otherSrc.ID
+	pn.Content.Areas[0].AreaID = otherSrc.AreaIDs[0]
+	parent, _, err := repo.Create(ctx, pn)
+	require.NoError(t, err)
+	cn := e.meme(child.ID)
+	cn.ParentID = &parent.ID
+	kid, _, err := repo.Create(ctx, cn)
+	require.NoError(t, err)
+
+	run := func(sql string, args ...any) {
+		_, err := e.pool.Exec(ctx, sql, args...)
+		require.NoError(t, err)
+	}
+	parentOf := func() *string {
+		d, err := repo.GetDetail(ctx, kid.ShortID, &child.ID)
+		require.NoError(t, err)
+		return d.ParentShortID
+	}
+	require.NotNil(t, parentOf(), "a parent anyone may see is named")
+
+	tests := []struct {
+		name   string
+		break_ string
+	}{
+		{name: "its panel is withdrawn", break_: `UPDATE sources SET status = 'withdrawn' WHERE id = $1`},
+		{name: "its panel was taken down", break_: `UPDATE sources SET status = 'taken_down' WHERE id = $1`},
+		{name: "it has no image", break_: `UPDATE memes SET image_key = NULL WHERE source_id = $1`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run(`UPDATE sources SET status = 'approved' WHERE id = $1`, otherSrc.ID)
+			run(`UPDATE memes SET image_key = 'p.png' WHERE id = $1`, parent.ID)
+			require.NotNil(t, parentOf())
+			run(tt.break_, otherSrc.ID)
+			assert.Nil(t, parentOf(), "the child's reader is not the parent's author")
+			d, err := repo.GetDetail(ctx, kid.ShortID, &parentAuthor.ID)
+			require.NoError(t, err)
+			require.NotNil(t, d.ParentShortID, "the parent's author may still see their own meme")
+		})
+	}
 }
 
 func TestIdempotentCreate(t *testing.T) {

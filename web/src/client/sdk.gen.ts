@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateMemeData, CreateMemeErrors, CreateMemeResponses, DeleteMeData, DeleteMeErrors, DeleteMemeData, DeleteMemeErrors, DeleteMemeResponses, DeleteMeResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListMyMemesData, ListMyMemesErrors, ListMyMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, ReportMemeData, ReportMemeErrors, ReportMemeResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses } from './types.gen';
+import type { CreateBoardData, CreateBoardErrors, CreateBoardInviteData, CreateBoardInviteErrors, CreateBoardInviteResponses, CreateBoardResponses, CreateMemeData, CreateMemeErrors, CreateMemeResponses, DeleteBoardData, DeleteBoardErrors, DeleteBoardResponses, DeleteMeData, DeleteMeErrors, DeleteMemeData, DeleteMemeErrors, DeleteMemeResponses, DeleteMeResponses, GetBoardData, GetBoardErrors, GetBoardResponses, GetInviteData, GetInviteErrors, GetInviteResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, ListBoardInvitesData, ListBoardInvitesErrors, ListBoardInvitesResponses, ListBoardMembersData, ListBoardMembersErrors, ListBoardMembersResponses, ListBoardMemesData, ListBoardMemesErrors, ListBoardMemesResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListMyBoardsData, ListMyBoardsErrors, ListMyBoardsResponses, ListMyMemesData, ListMyMemesErrors, ListMyMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, RemoveBoardMemberData, RemoveBoardMemberErrors, RemoveBoardMemberResponses, ReportMemeData, ReportMemeErrors, ReportMemeResponses, RevokeBoardInviteData, RevokeBoardInviteErrors, RevokeBoardInviteResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,135 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Make a board
+ *
+ * Makes a board the caller owns. A user owns at most 20.
+ */
+export const createBoard = <ThrowOnError extends boolean = false>(options: Options<CreateBoardData, ThrowOnError>): RequestResult<CreateBoardResponses, CreateBoardErrors, ThrowOnError> => (options.client ?? client).post<CreateBoardResponses, CreateBoardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a board
+ *
+ * Deletes the caller's board with its memes, members and invites, and the memes' stored images. A suspended owner may.
+ */
+export const deleteBoard = <ThrowOnError extends boolean = false>(options: Options<DeleteBoardData, ThrowOnError>): RequestResult<DeleteBoardResponses, DeleteBoardErrors, ThrowOnError> => (options.client ?? client).delete<DeleteBoardResponses, DeleteBoardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}',
+    ...options
+});
+
+/**
+ * Get a board
+ *
+ * A board the caller belongs to. Any other board answers 404, whether it exists or not.
+ */
+export const getBoard = <ThrowOnError extends boolean = false>(options: Options<GetBoardData, ThrowOnError>): RequestResult<GetBoardResponses, GetBoardErrors, ThrowOnError> => (options.client ?? client).get<GetBoardResponses, GetBoardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}',
+    ...options
+});
+
+/**
+ * A board's open invites
+ *
+ * The owner's view of the invites not revoked and not expired, newest first, without tokens.
+ */
+export const listBoardInvites = <ThrowOnError extends boolean = false>(options: Options<ListBoardInvitesData, ThrowOnError>): RequestResult<ListBoardInvitesResponses, ListBoardInvitesErrors, ThrowOnError> => (options.client ?? client).get<ListBoardInvitesResponses, ListBoardInvitesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}/invites',
+    ...options
+});
+
+/**
+ * Make an invite
+ *
+ * Makes an invite link to the caller's board, good for any number of joins until it expires (1, 7 or 30 days) or is revoked. The token is in the answer only. A board has at most 20 open invites.
+ */
+export const createBoardInvite = <ThrowOnError extends boolean = false>(options: Options<CreateBoardInviteData, ThrowOnError>): RequestResult<CreateBoardInviteResponses, CreateBoardInviteErrors, ThrowOnError> => (options.client ?? client).post<CreateBoardInviteResponses, CreateBoardInviteErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}/invites',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Revoke an invite
+ *
+ * Revokes an invite of the caller's board; revoking twice is the same. Members who joined stay. An invite of another board answers 404.
+ */
+export const revokeBoardInvite = <ThrowOnError extends boolean = false>(options: Options<RevokeBoardInviteData, ThrowOnError>): RequestResult<RevokeBoardInviteResponses, RevokeBoardInviteErrors, ThrowOnError> => (options.client ?? client).delete<RevokeBoardInviteResponses, RevokeBoardInviteErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}/invites/{invite_id}',
+    ...options
+});
+
+/**
+ * A board's members
+ *
+ * The owner first, then by when they joined.
+ */
+export const listBoardMembers = <ThrowOnError extends boolean = false>(options: Options<ListBoardMembersData, ThrowOnError>): RequestResult<ListBoardMembersResponses, ListBoardMembersErrors, ThrowOnError> => (options.client ?? client).get<ListBoardMembersResponses, ListBoardMembersErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}/members',
+    ...options
+});
+
+/**
+ * Remove a member
+ *
+ * The owner removes a member, and any member leaves by removing themself. The owner cannot leave (owner_cannot_leave): they delete the board. A removed member's memes stay in the board. A suspended user may do either.
+ */
+export const removeBoardMember = <ThrowOnError extends boolean = false>(options: Options<RemoveBoardMemberData, ThrowOnError>): RequestResult<RemoveBoardMemberResponses, RemoveBoardMemberErrors, ThrowOnError> => (options.client ?? client).delete<RemoveBoardMemberResponses, RemoveBoardMemberErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}/members/{handle}',
+    ...options
+});
+
+/**
+ * A board's memes
+ *
+ * The board's memes, newest first, in cursor pages: the published ones and the caller's own in any status. Image URLs are signed and expire after about 10 minutes.
+ */
+export const listBoardMemes = <ThrowOnError extends boolean = false>(options: Options<ListBoardMemesData, ThrowOnError>): RequestResult<ListBoardMemesResponses, ListBoardMemesErrors, ThrowOnError> => (options.client ?? client).get<ListBoardMemesResponses, ListBoardMemesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/boards/{id}/memes',
+    ...options
+});
+
+/**
+ * Preview an invite
+ *
+ * The board an invite link is for, without a token or with one. member is whether the caller already belongs to it.
+ */
+export const getInvite = <ThrowOnError extends boolean = false>(options: Options<GetInviteData, ThrowOnError>): RequestResult<GetInviteResponses, GetInviteErrors, ThrowOnError> => (options.client ?? client).get<GetInviteResponses, GetInviteErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/invites/{token}',
+    ...options
+});
+
+/**
+ * Join a board
+ *
+ * Joins the board an open invite is for, and answers with the board; a member who joins again gets the board too. Needs a handle (handle_required).
+ */
+export const joinInvite = <ThrowOnError extends boolean = false>(options: Options<JoinInviteData, ThrowOnError>): RequestResult<JoinInviteResponses, JoinInviteErrors, ThrowOnError> => (options.client ?? client).post<JoinInviteResponses, JoinInviteErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/invites/{token}/join',
+    ...options
+});
 
 /**
  * Delete the account
@@ -41,6 +170,17 @@ export const getMe = <ThrowOnError extends boolean = false>(options?: Options<Ge
 });
 
 /**
+ * The caller's boards
+ *
+ * The boards the caller belongs to, most recently joined first, in cursor pages.
+ */
+export const listMyBoards = <ThrowOnError extends boolean = false>(options?: Options<ListMyBoardsData, ThrowOnError>): RequestResult<ListMyBoardsResponses, ListMyBoardsErrors, ThrowOnError> => (options?.client ?? client).get<ListMyBoardsResponses, ListMyBoardsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/me/boards',
+    ...options
+});
+
+/**
  * Choose a handle
  *
  * Sets the caller's handle. The first one is free; after that it changes once every 30 days. Handles are 3 to 20 characters of a-z, 0-9 and _, unique without regard to case, and stored lowercase.
@@ -58,7 +198,7 @@ export const setMyHandle = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * The caller's memes
  *
- * Every meme the caller saved, newest first, in every status, in cursor pages.
+ * Every meme the caller saved, newest first, in every status, in cursor pages. A board meme the caller can no longer open, since they left its board, is a short item with restricted true; they can still delete it.
  */
 export const listMyMemes = <ThrowOnError extends boolean = false>(options?: Options<ListMyMemesData, ThrowOnError>): RequestResult<ListMyMemesResponses, ListMyMemesErrors, ThrowOnError> => (options?.client ?? client).get<ListMyMemesResponses, ListMyMemesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -113,7 +253,7 @@ export const getMeme = <ThrowOnError extends boolean = false>(options: Options<G
 /**
  * Meme image
  *
- * The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone.
+ * The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone. A board meme's image needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store. Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.
  */
 export const getMemeImage = <ThrowOnError extends boolean = false>(options: Options<GetMemeImageData, ThrowOnError>): RequestResult<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError> => (options.client ?? client).get<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError>({ url: '/api/v1/memes/{id}/image', ...options });
 

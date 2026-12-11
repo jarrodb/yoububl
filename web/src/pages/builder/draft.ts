@@ -15,6 +15,12 @@ export interface Draft {
   parentId: string | null
   /** The ?from the builder was opened with; a draft is restored only to the same one. */
   from: string | null
+  /** The ?board the builder was opened with, so a draft is restored only to the same entry point. */
+  entry: string | null
+  /** The board it was being saved to, which the person may have changed since; null for a link. */
+  board: string | null
+  /** The board came from a remix of a board meme and cannot change. */
+  boardLocked: boolean
 }
 
 const PREFIX = 'yoububl:draft:'
@@ -51,13 +57,16 @@ export function parseDraft(raw: string | null, now: number = Date.now()): Draft 
     return null
   }
   if (!isObject(value)) return null
-  const { texts, added, parentId, from, at } = value
+  const { texts, added, parentId, from, entry, board, boardLocked, at } = value
   if (typeof at !== 'number' || now - at > MAX_AGE_MS || now < at) return null
   if (!Array.isArray(texts) || !texts.every((t) => typeof t === 'string')) return null
   if (!Array.isArray(added) || !added.every(isBubble)) return null
   if (parentId !== null && typeof parentId !== 'string') return null
   if (from !== null && typeof from !== 'string') return null
-  return { texts, added, parentId, from }
+  if (entry !== null && typeof entry !== 'string') return null
+  if (board !== null && typeof board !== 'string') return null
+  if (typeof boardLocked !== 'boolean') return null
+  return { texts, added, parentId, from, entry, board, boardLocked }
 }
 
 /** Keeps the draft for the page that comes back from sign-in. False when storage is blocked. */
@@ -71,28 +80,31 @@ export function stashDraft(sourceId: string, draft: Draft): boolean {
 }
 
 /**
- * The stored draft for a panel opened with this `from`, left in place. A draft
- * made while remixing one meme is not offered when another is opened.
+ * The stored draft for a panel opened with this `from` and `?board`, left in
+ * place. A draft made while remixing one meme is not offered when another is
+ * opened, and one made on the plain panel is not offered when the panel is
+ * opened from a board's Make, which would override the board.
  */
-export function peekDraft(sourceId: string, from: string | null): Draft | null {
+export function peekDraft(sourceId: string, from: string | null, entry: string | null): Draft | null {
   try {
     const draft = parseDraft(sessionStorage.getItem(keyFor(sourceId)))
-    return draft?.from === from ? draft : null
+    return draft?.from === from && draft.entry === entry ? draft : null
   } catch {
     return null
   }
 }
 
 /**
- * Removes the panel's draft when it was made with this `from`. A draft kept
- * for another remix of the panel, or for the blank panel, stays.
+ * Removes the panel's draft when it was made with this `from` and `?board`. A
+ * draft kept for another remix of the panel, another entry point, or the
+ * blank panel, stays.
  */
-export function clearDraft(sourceId: string, from: string | null): void {
+export function clearDraft(sourceId: string, from: string | null, entry: string | null): void {
   try {
     const raw = sessionStorage.getItem(keyFor(sourceId))
     if (raw === null) return
     const draft = parseDraft(raw)
-    if (draft === null || draft.from === from) sessionStorage.removeItem(keyFor(sourceId))
+    if (draft === null || (draft.from === from && draft.entry === entry)) sessionStorage.removeItem(keyFor(sourceId))
   } catch {
     // Storage blocked: nothing was kept.
   }

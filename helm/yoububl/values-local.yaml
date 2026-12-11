@@ -14,6 +14,9 @@ api:
       audience: "https://yoububl.test/api"
     share:
       publicUrl: "https://yoububl.test"
+  # A development key; it signs nothing of value.
+  imageSigning:
+    devKey: "bG9jYWwtZGV2LWltYWdlLXNpZ25pbmcta2V5LTMyYnl0ZXM="
   resources: null
   tmpSizeLimit: 512Mi
 

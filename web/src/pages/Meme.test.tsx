@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +21,7 @@ const base: MemeDetail = {
   parent_id: null,
   featured: false,
   available: true,
+  board: null,
   mine: false,
   status: 'published',
   hidden_reason: null,
@@ -77,7 +78,9 @@ describe('Meme page', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Meme by @ada')
     expect(screen.getByText(/Bud Fisher, 1924/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Source' })).toHaveAttribute('href', 'https://example.org/strip')
-    expect(document.title).toBe('Meme by @ada | yoububl')
+    await waitFor(() => {
+      expect(document.title).toBe('Meme by @ada | yoububl')
+    })
   })
 
   it('links Remix to the builder with the meme to start from', async () => {
@@ -246,6 +249,107 @@ describe('Meme page', () => {
     it('explains a removed meme', async () => {
       open({ ...base, mine: true, status: 'removed', hidden_reason: 'A moderator removed it.', available: false })
       expect(await screen.findByText('Removed. A moderator removed it.')).toBeInTheDocument()
+    })
+  })
+
+  describe('a board meme', () => {
+    const inBoard = { ...base, board: { id: 'brd00001', name: 'Friday strips' }, image: '/api/v1/memes/meme0001/image?v=abc&exp=1&sig=zz' } as MemeDetail
+
+    beforeEach(() => {
+      setAuth({ isAuthenticated: true })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'share')
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    })
+
+    it('links to its board and uses the signed image URLs', async () => {
+      open(inBoard)
+      const img = await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      expect(screen.getByRole('link', { name: 'Friday strips' })).toHaveAttribute('href', '/b/brd00001')
+      expect(img.getAttribute('src')).toBe('/api/v1/memes/meme0001/image?v=abc&exp=1&sig=zz&w=960')
+      expect(img.getAttribute('srcset')).toContain('&exp=1&sig=zz&w=480 480w')
+    })
+
+    it('has Remix, Report and Download, and a Copy link with the members-only note, but no system share button', async () => {
+      Object.defineProperty(navigator, 'share', { value: vi.fn(), configurable: true, writable: true })
+      open(inBoard)
+      await userEvent.click(await screen.findByRole('button', { name: 'Share', expanded: false }))
+      const sheet = screen.getByRole('region', { name: 'Share' })
+      expect(within(sheet).getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+      expect(within(sheet).getByRole('link', { name: 'Download' })).toBeInTheDocument()
+      expect(within(sheet).getByText('Only members of Friday strips can open this link.')).toBeInTheDocument()
+      expect(within(sheet).queryByRole('button', { name: 'Share with an app' })).not.toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Remix' })).toHaveAttribute('href', '/make/Pnl_0001?from=meme0001')
+      expect(screen.getByRole('button', { name: 'Report' })).toBeInTheDocument()
+    })
+
+    it('keeps the system share button for a link meme', async () => {
+      Object.defineProperty(navigator, 'share', { value: vi.fn(), configurable: true, writable: true })
+      open(base)
+      await userEvent.click(await screen.findByRole('button', { name: 'Share', expanded: false }))
+      expect(screen.getByRole('button', { name: 'Share with an app' })).toBeInTheDocument()
+      expect(screen.queryByText(/Only members of/)).not.toBeInTheDocument()
+    })
+
+    it('asks for the meme again once when its image fails to load', async () => {
+      open(inBoard)
+      const img = await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      const gets = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/memes/meme0001').length
+      expect(gets()).toBe(1)
+      fireEvent.error(img)
+      await waitFor(() => {
+        expect(gets()).toBe(2)
+      })
+      fireEvent.error(img)
+      fireEvent.error(img)
+      // Still two: a second failure does not loop.
+      expect(gets()).toBe(2)
+    })
+
+    it('asks again when the window returns after five minutes, and keeps the meme on screen meanwhile', async () => {
+      open(inBoard)
+      await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      const gets = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/memes/meme0001').length
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      act(() => {
+        window.dispatchEvent(new Event('blur'))
+      })
+      vi.advanceTimersByTime(5 * 60 * 1000)
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      await waitFor(() => {
+        expect(gets()).toBe(2)
+      })
+      expect(screen.getByRole('img', { name: /Mutt and Jeff/ })).toBeInTheDocument()
+    })
+
+    it('refetches the meme when Download is used on an expired signed URL, and downloads from the fresh one', async () => {
+      const started: string[] = []
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        started.push(this.getAttribute('href') ?? '')
+      })
+      const fresh = `/api/v1/memes/meme0001/image?v=abc&exp=${String(Math.floor(Date.now() / 1000) + 600)}&sig=new`
+      // The server answers with a new signed URL from now on.
+      const served = { ...inBoard }
+      open(served)
+      await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      served.image = fresh
+      await userEvent.click(await screen.findByRole('button', { name: 'Share', expanded: false }))
+      await userEvent.click(screen.getByRole('link', { name: 'Download' }))
+      await waitFor(() => {
+        expect(started).toEqual([fresh])
+      })
+      expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/memes/meme0001')).toHaveLength(2)
+    })
+
+    it('does not refetch a link meme on image error', async () => {
+      open(base)
+      const img = await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      fireEvent.error(img)
+      expect(calls.filter((c) => c.path === '/api/v1/memes/meme0001')).toHaveLength(1)
     })
   })
 })

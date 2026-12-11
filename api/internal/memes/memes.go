@@ -62,6 +62,27 @@ var (
 	// ErrCommitted wraps an error from Create that came after its transaction
 	// committed: the meme exists, so the caller must keep what the meme uses.
 	ErrCommitted = errors.New("meme saved, then failed")
+	// ErrBadBoard is a board the user does not belong to, or no longer does.
+	ErrBadBoard = errors.New("not a member of the board")
+	// ErrParentBoard is a remix of a board meme saved outside its board.
+	ErrParentBoard = errors.New("a remix of a board meme stays in its board")
+	// ErrNotOwner is an owner's operation by another member.
+	ErrNotOwner = errors.New("only the board owner may do this")
+	// ErrOwnerCannotLeave is the owner removing themself.
+	ErrOwnerCannotLeave = errors.New("the owner cannot leave the board")
+	// ErrBadName is a board name that is empty, too long, or holds control
+	// characters.
+	ErrBadName = errors.New("bad board name")
+	// ErrBadExpiry is an invite expiry other than 1, 7 or 30 days.
+	ErrBadExpiry = errors.New("bad invite expiry")
+	// ErrBoardLimit is a user who owns MaxBoards boards.
+	ErrBoardLimit = errors.New("board limit reached")
+	// ErrBoardFull is a board with MaxMembers members.
+	ErrBoardFull = errors.New("board is full")
+	// ErrInviteLimit is a board with MaxOpenInvites open invites.
+	ErrInviteLimit = errors.New("invite limit reached")
+	// ErrInviteGone is an invite that is unknown, expired or revoked.
+	ErrInviteGone = errors.New("invite is gone")
 	// ErrAuthorGone is a save by a user whose account was deleted meanwhile.
 	ErrAuthorGone = errors.New("author no longer exists")
 	// ErrOwnMeme is a report of the reporter's own meme.
@@ -104,7 +125,15 @@ type Meme struct {
 	// FeaturedAt is when the meme joined Funnies; nil for a meme only its
 	// link shows.
 	FeaturedAt *time.Time
-	Source     SourceRef
+	// Board is the board the meme belongs to; nil for a meme of the link lane.
+	Board  *BoardRef
+	Source SourceRef
+}
+
+// BoardRef names the board a meme belongs to.
+type BoardRef struct {
+	ShortID string
+	Name    string
 }
 
 // Detail is a meme with its content and standing, for its page and its
@@ -120,6 +149,9 @@ type Detail struct {
 	Status        string
 	HiddenReason  *string
 	CreatedAt     time.Time
+	// Restricted marks an item of ListMine for a board meme whose author is no
+	// longer a member: only ShortID, Status, CreatedAt and Board are set.
+	Restricted bool
 	// Available is whether anyone can see the meme and its image: it is
 	// published, has an image, and its panel is still approved. An author
 	// still reads a meme that is not.
@@ -158,7 +190,7 @@ type Page struct {
 
 // funnies is the filter of Funnies: featured, published, with an image, from
 // an approved panel.
-const funnies = `m.status = 'published' AND m.featured_at IS NOT NULL AND m.image_key IS NOT NULL AND s.status = 'approved'`
+const funnies = `m.status = 'published' AND m.featured_at IS NOT NULL AND m.board_id IS NULL AND m.image_key IS NOT NULL AND s.status = 'approved'`
 
 // List returns Funnies, the featured memes, newest featured first.
 func (r *Repo) List(ctx context.Context, cursor string, limit int) (Page, error) {
@@ -271,17 +303,29 @@ type mixCursor struct {
 	Ref   time.Time `json:"r"` // the recency reference of the first page
 }
 
-// Get returns one published meme by short ID, as anyone may see it: with a
-// stored image and an approved source, featured or not.
+// Get returns one published meme by short ID with a stored image and an
+// approved source, featured or not, whichever lane it is in. It checks no
+// viewer: the image handler decides who may have a board meme's image (a
+// signed URL), and callers that show content use GetDetail.
 func (r *Repo) Get(ctx context.Context, shortID string) (Meme, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+memeColumns+`
+		SELECT `+memeColumns+`, b.short_id, b.name
 		FROM memes m JOIN sources s ON s.id = m.source_id
+		LEFT JOIN boards b ON b.id = m.board_id
 		WHERE m.short_id = $1 AND m.status = 'published' AND m.image_key IS NOT NULL AND s.status = 'approved'`, shortID)
 	if err != nil {
 		return Meme{}, fmt.Errorf("get meme: %w", err)
 	}
-	m, err := pgx.CollectExactlyOneRow(rows, scanMeme)
+	m, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (Meme, error) {
+		var m Meme
+		var boardID, boardName *string
+		err := row.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt, &m.FeaturedAt,
+			&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &boardID, &boardName)
+		if boardID != nil && boardName != nil {
+			m.Board = &BoardRef{ShortID: *boardID, Name: *boardName}
+		}
+		return m, err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Meme{}, ErrNotFound
 	}

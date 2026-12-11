@@ -25,6 +25,7 @@ const hidden: MemeDetail = {
   parent_id: null,
   featured: false,
   available: true,
+  board: null,
   mine: true,
   status: 'hidden',
   hidden_reason: 'reports',
@@ -53,7 +54,7 @@ describe('useSeed', () => {
 
   it('does not ask while sign-in is still being checked', async () => {
     setAuth({ isLoading: true })
-    const { result } = renderHook(() => useSeed(source, 'parent01'))
+    const { result } = renderHook(() => useSeed(source, 'parent01', null))
     // Give an early request the time it would need.
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(calls).toHaveLength(0)
@@ -62,7 +63,7 @@ describe('useSeed', () => {
 
   it('asks again when sign-in settles as the author, and then seeds from the hidden meme', async () => {
     setAuth({ isLoading: true })
-    const { result, rerender } = renderHook(() => useSeed(source, 'parent01'))
+    const { result, rerender } = renderHook(() => useSeed(source, 'parent01', null))
     expect(calls).toHaveLength(0)
 
     signedIn = true
@@ -77,7 +78,7 @@ describe('useSeed', () => {
 
   it('asks again when the session flips after an anonymous answer', async () => {
     setAuth()
-    const { result, rerender } = renderHook(() => useSeed(source, 'parent01'))
+    const { result, rerender } = renderHook(() => useSeed(source, 'parent01', null))
     await waitFor(() => {
       expect(result.current).toMatchObject({ status: 'ready', seed: null })
     })
@@ -90,5 +91,28 @@ describe('useSeed', () => {
       expect(result.current).toMatchObject({ status: 'ready', seed: { parentId: 'parent01' } })
     })
     expect(calls).toHaveLength(2)
+  })
+
+  it('locks the board of a board meme and leaves a link meme to ?board=', async () => {
+    signedIn = true
+    setAuth({ isAuthenticated: true })
+    stubApi((r) => {
+      if (r.path !== '/api/v1/memes/parent01') return undefined
+      return Response.json({ ...hidden, mine: false, status: 'published', board: { id: 'brd00001', name: 'Friday strips' } })
+    })
+    const inBoard = renderHook(() => useSeed(source, 'parent01', null))
+    await waitFor(() => {
+      expect(inBoard.result.current.status).toBe('ready')
+    })
+    expect(inBoard.result.current).toMatchObject({ seed: { board: 'brd00001', boardLocked: true } })
+
+    stubApi((r) => (r.path === '/api/v1/memes/parent01' ? Response.json({ ...hidden, status: 'published' }) : undefined))
+    const link = renderHook(() => useSeed(source, 'parent01', null))
+    await waitFor(() => {
+      expect(link.result.current.status).toBe('ready')
+    })
+    // No opinion: the builder applies ?board= itself.
+    expect(link.result.current).toMatchObject({ seed: { boardLocked: false } })
+    expect(link.result.current).not.toMatchObject({ seed: { board: expect.anything() as unknown } })
   })
 })

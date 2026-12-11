@@ -33,7 +33,7 @@ func TestUpDownUp(t *testing.T) {
 
 	n, err := migrations.Up(ctx, sqlDB)
 	require.NoError(t, err)
-	assert.Equal(t, 5, n)
+	assert.Equal(t, 6, n)
 	assert.True(t, citext())
 
 	n, err = migrations.Up(ctx, sqlDB)
@@ -48,7 +48,7 @@ func TestUpDownUp(t *testing.T) {
 
 	n, err = migrations.Up(ctx, sqlDB)
 	require.NoError(t, err)
-	assert.Equal(t, 5, n)
+	assert.Equal(t, 6, n)
 }
 
 func TestCheckCurrent(t *testing.T) {
@@ -117,6 +117,63 @@ func TestSharingMigrationBackfillsSeedMemes(t *testing.T) {
 	var users int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE issuer = 'yoububl'`).Scan(&users))
 	assert.Zero(t, users, "down removes the system user")
+	_, err = p.Up(ctx)
+	require.NoError(t, err, "and up again")
+}
+
+func TestBoardsMigrationDownRemovesBoardMemes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := testdb.NewEmpty(t)
+	sqlDB := pool.Stdlib()
+	defer sqlDB.Close() //nolint:errcheck // adapter only
+
+	p, err := migrations.Provider(sqlDB)
+	require.NoError(t, err)
+	_, err = p.Up(ctx)
+	require.NoError(t, err)
+
+	var src, owner, board string
+	require.NoError(t, pool.QueryRow(ctx, `
+		INSERT INTO sources (status, original_key, width, height, title, rights)
+		VALUES ('approved', 'o.png', 1, 1, 't', 'public_domain') RETURNING id`).Scan(&src))
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users (issuer, subject) VALUES ('https://a/', 's') RETURNING id`).Scan(&owner))
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO boards (owner_id, name) VALUES ($1, 'b') RETURNING id`, owner).Scan(&board))
+	_, err = pool.Exec(ctx, `
+		INSERT INTO memes (source_id, author_id, board_id, content, render_version, image_key, width, height, status)
+		VALUES ($1, $2, $3, '{}', 'v', 'board.png', 1, 1, 'published'),
+		       ($1, $2, NULL, '{}', 'v', 'link.png', 1, 1, 'published')`, src, owner, board)
+	require.NoError(t, err)
+	var boardMeme string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT id FROM memes WHERE image_key = 'board.png'`).Scan(&boardMeme))
+	_, err = pool.Exec(ctx, `
+		INSERT INTO memes (source_id, author_id, parent_id, content, render_version, image_key, width, height, status)
+		VALUES ($1, $2, $3, '{}', 'v', 'remix.png', 1, 1, 'published')`, src, owner, boardMeme)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO reports (meme_id, reporter_id, reason, weight) VALUES ($1, $2, 'spam', 1)`, boardMeme, owner)
+	require.NoError(t, err)
+
+	_, err = p.DownTo(ctx, 5)
+	require.NoError(t, err)
+
+	var keys []string
+	rows, err := pool.Query(ctx, `SELECT image_key FROM memes ORDER BY image_key`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var k string
+		require.NoError(t, rows.Scan(&k))
+		keys = append(keys, k)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{"link.png", "remix.png"}, keys, "the board meme is gone, link memes stay, and so does a remix of it")
+	var parent *string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT parent_id FROM memes WHERE image_key = 'remix.png'`).Scan(&parent))
+	assert.Nil(t, parent)
+	var reports int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM reports`).Scan(&reports))
+	assert.Zero(t, reports)
+
 	_, err = p.Up(ctx)
 	require.NoError(t, err, "and up again")
 }

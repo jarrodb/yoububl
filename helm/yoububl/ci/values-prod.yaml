@@ -1,5 +1,8 @@
 # Account-specific values the k8s-yoububl wrapper sets, as placeholders, so CI
 # and `just lint helm` can render values.yaml on its own.
+api:
+  imageSigning:
+    existingSecret: ci-image-signing
 web:
   config:
     auth:

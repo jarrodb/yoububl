@@ -39,6 +39,7 @@ type Deps struct {
 	DB      Pinger
 	Sources SourceStore
 	Memes   MemeStore
+	Boards  BoardStore
 	Objects ObjectStore
 	Users   UserStore
 	// Validator checks bearer tokens. Nil serves every request anonymously;
@@ -53,6 +54,11 @@ type Deps struct {
 	PublicURL string
 	// HTTPClient fetches index.html; nil uses a client with a short timeout.
 	HTTPClient *http.Client
+	// ImageSigningKey signs the image URLs of board memes; at least 32 bytes,
+	// the same on every replica. Required with Memes.
+	ImageSigningKey []byte
+	// Clock is the time signed URLs follow; nil is the wall clock.
+	Clock func() time.Time
 	// RenderBudget is how many saves may render at once in this process;
 	// zero is DefaultRenderBudget.
 	RenderBudget int
@@ -73,8 +79,16 @@ func New(d Deps) (http.Handler, error) {
 		problem.Write(w, problem.MethodNotAllowed().WithInstance(instance(r.Context())))
 	})
 
+	if d.Memes != nil && (d.Boards == nil || len(d.ImageSigningKey) < minSigningKey) {
+		return nil, fmt.Errorf("server: Memes needs Boards and an ImageSigningKey of at least %d bytes", minSigningKey)
+	}
+	now := d.Clock
+	if now == nil {
+		now = time.Now
+	}
 	h := &handlers{
-		log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir,
+		log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, boards: d.Boards, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir,
+		signer: imageSigner{key: d.ImageSigningKey, now: now}, publicURL: d.PublicURL,
 		saves: newSaveLimits(d.RenderBudget), prepared: newPreparedCache(), resizes: make(chan struct{}, resizeBudget),
 	}
 	opts := apispec.MountOptions{WriteError: writeError(d.Log)}
@@ -165,13 +179,31 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			}
 			log.InfoContext(r.Context(), "request",
 				"method", r.Method,
-				"path", r.URL.Path,
+				"path", loggedPath(r.URL.Path),
 				"status", ww.Status(),
 				"duration_ms", time.Since(start).Milliseconds(),
 				"request_id", chimw.GetReqID(r.Context()),
 			)
 		})
 	}
+}
+
+// invitesPrefix is where an invite token travels in a path.
+const invitesPrefix = apiPrefix + "invites/"
+
+// loggedPath is the path as the access log writes it. An invite token is a
+// credential until it expires or is revoked, so it never reaches a log:
+// /api/v1/invites/{token}/join is logged as /api/v1/invites/[redacted]/join.
+func loggedPath(path string) string {
+	rest, ok := strings.CutPrefix(path, invitesPrefix)
+	if !ok {
+		return path
+	}
+	_, tail, _ := strings.Cut(rest, "/")
+	if tail == "" && !strings.Contains(rest, "/") {
+		return invitesPrefix + "[redacted]"
+	}
+	return invitesPrefix + "[redacted]/" + tail
 }
 
 func recoverer(log *slog.Logger) func(http.Handler) http.Handler {

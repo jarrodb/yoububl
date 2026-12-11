@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ShareSheet } from './ShareSheet'
@@ -63,5 +63,73 @@ describe('ShareSheet', () => {
   it('moves focus in when a save opened it', () => {
     render(<ShareSheet id="meme0001" image="/i" focusOnOpen />)
     expect(screen.getByRole('button', { name: 'Copy link' })).toHaveFocus()
+  })
+
+  describe('Download of a board meme', () => {
+    const board = { name: 'Friday strips' }
+    const signed = (expSeconds: number) => `/api/v1/memes/meme0001/image?v=abc&exp=${String(expSeconds)}&sig=zz`
+    const inSeconds = (n: number) => Math.floor(Date.now() / 1000) + n
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    function watchDownloads() {
+      const started: string[] = []
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        started.push(this.getAttribute('href') ?? '')
+      })
+      return started
+    }
+
+    it('refetches the meme first and downloads from the fresh URL when the signed one has run out', async () => {
+      const started = watchDownloads()
+      const fresh = signed(inSeconds(600))
+      const refresh = vi.fn(() => Promise.resolve(fresh))
+      render(<ShareSheet id="meme0001" image={signed(inSeconds(-60))} board={board} refreshImage={refresh} />)
+      await userEvent.click(screen.getByRole('link', { name: 'Download' }))
+      await waitFor(() => {
+        expect(started).toEqual([fresh])
+      })
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('also refetches a URL with under 30 seconds left', async () => {
+      const started = watchDownloads()
+      const fresh = signed(inSeconds(600))
+      const refresh = vi.fn(() => Promise.resolve(fresh))
+      render(<ShareSheet id="meme0001" image={signed(inSeconds(20))} board={board} refreshImage={refresh} />)
+      await userEvent.click(screen.getByRole('link', { name: 'Download' }))
+      await waitFor(() => {
+        expect(started).toEqual([fresh])
+      })
+    })
+
+    it('leaves a URL with time left to the browser, with no refetch', () => {
+      const refresh = vi.fn(() => Promise.resolve(null))
+      render(<ShareSheet id="meme0001" image={signed(inSeconds(300))} board={board} refreshImage={refresh} />)
+      const link = screen.getByRole('link', { name: 'Download' })
+      // jsdom does not navigate; what matters is that the click was not cancelled and nothing was fetched.
+      const notCancelled = fireEvent.click(link)
+      expect(notCancelled).toBe(true)
+      expect(refresh).not.toHaveBeenCalled()
+    })
+
+    it('downloads the URL it has when the refetch fails', async () => {
+      const started = watchDownloads()
+      const old = signed(inSeconds(-60))
+      render(<ShareSheet id="meme0001" image={old} board={board} refreshImage={() => Promise.resolve(null)} />)
+      await userEvent.click(screen.getByRole('link', { name: 'Download' }))
+      await waitFor(() => {
+        expect(started).toEqual([old])
+      })
+    })
+
+    it('does not refetch for a link meme', () => {
+      const refresh = vi.fn(() => Promise.resolve(null))
+      render(<ShareSheet id="meme0001" image={signed(inSeconds(-60))} refreshImage={refresh} />)
+      expect(fireEvent.click(screen.getByRole('link', { name: 'Download' }))).toBe(true)
+      expect(refresh).not.toHaveBeenCalled()
+    })
   })
 })

@@ -43,6 +43,7 @@ type CreateMemeRequest struct {
 	SourceID       string      `json:"source_id" required:"true" pattern:"^[A-Za-z0-9_-]{8}$" description:"The panel's short ID."`
 	Content        MemeContent `json:"content" required:"true"`
 	ParentID       *string     `json:"parent_id,omitempty" pattern:"^[A-Za-z0-9_-]{8}$" description:"The meme this one remixes, which the caller may view."`
+	BoardID        *string     `json:"board_id,omitempty" pattern:"^[A-Za-z0-9_-]{8}$" description:"The board to save to, which the caller belongs to; absent for the link lane. A remix of a board meme goes to that board."`
 	IdempotencyKey string      `json:"idempotency_key" required:"true" format:"uuid" description:"Made by the client for each draft; saving it again returns the meme it made the first time."`
 }
 
@@ -180,6 +181,7 @@ func (h *handlers) createMeme(ctx context.Context, body CreateMemeRequest) (Meme
 		return MemeDetail{}, refusal
 	}
 	var parentID *uuid.UUID // 7
+	var parentBoard *memes.BoardRef
 	if body.ParentID != nil {
 		parent, err := h.memes.GetDetail(ctx, *body.ParentID, &user.UserID)
 		if errors.Is(err, memes.ErrNotFound) {
@@ -189,6 +191,21 @@ func (h *handlers) createMeme(ctx context.Context, body CreateMemeRequest) (Meme
 			return MemeDetail{}, err
 		}
 		parentID = &parent.ID
+		parentBoard = parent.Board
+	}
+	var boardID *uuid.UUID // 7a
+	if body.BoardID != nil {
+		b, err := h.boards.GetBoard(ctx, user.UserID, *body.BoardID)
+		if errors.Is(err, memes.ErrNotFound) {
+			return MemeDetail{}, badBoard()
+		}
+		if err != nil {
+			return MemeDetail{}, err
+		}
+		boardID = &b.ID
+	}
+	if parentBoard != nil && (body.BoardID == nil || *body.BoardID != parentBoard.ShortID) { // 7b
+		return MemeDetail{}, parentBoardProblem()
 	}
 	// Counted again in Create's transaction, which is what holds under
 	// concurrent saves; this early refusal spares a render.
@@ -218,20 +235,36 @@ func (h *handlers) createMeme(ctx context.Context, body CreateMemeRequest) (Meme
 		return MemeDetail{}, refusal
 	}
 	d, created, err := h.memes.Create(ctx, memes.NewMeme{
-		AuthorID: user.UserID, SourceID: src.ID, ParentID: parentID, Content: content,
+		AuthorID: user.UserID, SourceID: src.ID, ParentID: parentID, BoardID: boardID, Content: content,
 		IdempotencyKey: key, RenderVersion: render.Version, ImageKey: imageKey, Width: w, Height: hgt,
 	})
 	switch {
+	case errors.Is(err, memes.ErrCommitted):
+		// A meme is saved, and only reading it back failed. If this request
+		// made it, it names the object, which stays whatever kind of error
+		// it was. If a concurrent save with the same key made it, its meme
+		// has an image of its own and this one is no one's.
+		if !created {
+			h.deleteImages(ctx, imageKey)
+		}
+		// A board meme whose author left the board meanwhile is saved, and
+		// not shown.
+		if errors.Is(err, memes.ErrBadBoard) {
+			return MemeDetail{}, badBoard()
+		}
+		return MemeDetail{}, err
 	case errors.Is(err, memes.ErrQuota):
 		h.deleteImages(ctx, imageKey) // no meme was made: the render is no one's
 		return MemeDetail{}, quotaProblem()
+	case errors.Is(err, memes.ErrBadBoard):
+		h.deleteImages(ctx, imageKey)
+		return MemeDetail{}, badBoard()
 	case errors.Is(err, memes.ErrBadParent):
 		h.deleteImages(ctx, imageKey)
 		return MemeDetail{}, problem.Unprocessable("bad_parent", "The meme to remix does not exist or you may not view it.")
-	case errors.Is(err, memes.ErrCommitted):
-		// The meme is saved and names the object; only reading it back
-		// failed. Keep the object, whatever kind of error it was.
-		return MemeDetail{}, err
+	case errors.Is(err, memes.ErrParentBoard):
+		h.deleteImages(ctx, imageKey)
+		return MemeDetail{}, parentBoardProblem()
 	case errors.Is(err, memes.ErrAuthorGone):
 		h.deleteImages(ctx, imageKey)
 		return MemeDetail{}, problem.Unauthorized()
@@ -250,7 +283,7 @@ func (h *handlers) createMeme(ctx context.Context, body CreateMemeRequest) (Meme
 		// A concurrent save with this key won; its meme has its own image.
 		h.deleteImages(ctx, imageKey)
 	}
-	out := memeDetail(d, &user.UserID)
+	out := h.memeDetail(d, &user.UserID)
 	out.replay = !created
 	return out, nil
 }
@@ -262,12 +295,24 @@ func (h *handlers) replayOf(ctx context.Context, user, key uuid.UUID) (MemeDetai
 	if errors.Is(err, memes.ErrNotFound) {
 		return MemeDetail{}, false, nil
 	}
+	if errors.Is(err, memes.ErrBadBoard) {
+		// The earlier save exists, in a board the caller has left.
+		return MemeDetail{}, false, badBoard()
+	}
 	if err != nil {
 		return MemeDetail{}, false, err
 	}
-	d := memeDetail(prior, &user)
+	d := h.memeDetail(prior, &user)
 	d.replay = true
 	return d, true, nil
+}
+
+func badBoard() *problem.Problem {
+	return problem.Unprocessable("bad_board", "You do not belong to that board.")
+}
+
+func parentBoardProblem() *problem.Problem {
+	return problem.Unprocessable("parent_board", "A remix of a board meme is saved to the same board.")
 }
 
 func quotaProblem() *problem.Problem {

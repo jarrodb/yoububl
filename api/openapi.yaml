@@ -7,6 +7,555 @@ info:
 servers:
   - url: https://yoububl.com
 paths:
+  /api/v1/boards:
+    post:
+      description: Makes a board the caller owns. A user owns at most 20.
+      operationId: createBoard
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBoardRequest'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Board'
+          description: The board.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The account is suspended (suspended).
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: bad_name or board_limit.
+      security:
+        - bearerAuth: []
+      summary: Make a board
+      tags:
+        - boards
+  /api/v1/boards/{id}:
+    delete:
+      description: Deletes the caller's board with its memes, members and invites, and the memes' stored images. A suspended owner may.
+      operationId: deleteBoard
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "204":
+          description: The board is gone.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is a member, not the owner (not_owner),.
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+      security:
+        - bearerAuth: []
+      summary: Delete a board
+      tags:
+        - boards
+    get:
+      description: A board the caller belongs to. Any other board answers 404, whether it exists or not.
+      operationId: getBoard
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Board'
+          description: The board.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+      security:
+        - bearerAuth: []
+      summary: Get a board
+      tags:
+        - boards
+  /api/v1/boards/{id}/invites:
+    get:
+      description: The owner's view of the invites not revoked and not expired, newest first, without tokens.
+      operationId: listBoardInvites
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteList'
+          description: The invites.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is a member, not the owner (not_owner),.
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+      security:
+        - bearerAuth: []
+      summary: A board's open invites
+      tags:
+        - boards
+    post:
+      description: Makes an invite link to the caller's board, good for any number of joins until it expires (1, 7 or 30 days) or is revoked. The token is in the answer only. A board has at most 20 open invites.
+      operationId: createBoardInvite
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInviteRequest'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedInvite'
+          description: The invite.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is a member, not the owner (not_owner),.
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: bad_expiry or invite_limit.
+      security:
+        - bearerAuth: []
+      summary: Make an invite
+      tags:
+        - boards
+  /api/v1/boards/{id}/invites/{invite_id}:
+    delete:
+      description: Revokes an invite of the caller's board; revoking twice is the same. Members who joined stay. An invite of another board answers 404.
+      operationId: revokeBoardInvite
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+        - description: The invite's ID.
+          in: path
+          name: invite_id
+          required: true
+          schema:
+            description: The invite's ID.
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: The invite is revoked.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is a member, not the owner (not_owner),.
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+      security:
+        - bearerAuth: []
+      summary: Revoke an invite
+      tags:
+        - boards
+  /api/v1/boards/{id}/members:
+    get:
+      description: The owner first, then by when they joined.
+      operationId: listBoardMembers
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberList'
+          description: The members.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+      security:
+        - bearerAuth: []
+      summary: A board's members
+      tags:
+        - boards
+  /api/v1/boards/{id}/members/{handle}:
+    delete:
+      description: 'The owner removes a member, and any member leaves by removing themself. The owner cannot leave (owner_cannot_leave): they delete the board. A removed member''s memes stay in the board. A suspended user may do either.'
+      operationId: removeBoardMember
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+        - description: The member's handle.
+          in: path
+          name: handle
+          required: true
+          schema:
+            description: The member's handle.
+            type: string
+      responses:
+        "204":
+          description: The member is gone.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is a member, not the owner (not_owner),.
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The owner tried to leave (owner_cannot_leave).
+      security:
+        - bearerAuth: []
+      summary: Remove a member
+      tags:
+        - boards
+  /api/v1/boards/{id}/memes:
+    get:
+      description: 'The board''s memes, newest first, in cursor pages: the published ones and the caller''s own in any status. Image URLs are signed and expire after about 10 minutes.'
+      operationId: listBoardMemes
+      parameters:
+        - description: The board's short ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The board's short ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemeDetailList'
+          description: One page of memes.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such board, or the caller does not belong to it (not_found).
+      security:
+        - bearerAuth: []
+      summary: A board's memes
+      tags:
+        - boards
+  /api/v1/invites/{token}:
+    get:
+      description: The board an invite link is for, without a token or with one. member is whether the caller already belongs to it.
+      operationId: getInvite
+      parameters:
+        - description: The invite token from its link.
+          in: path
+          name: token
+          required: true
+          schema:
+            description: The invite token from its link.
+            pattern: ^[A-Za-z0-9_-]{22}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitePreview'
+          description: The invite.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The invite is unknown, expired or revoked (invite_gone).
+      security:
+        - bearerAuth: []
+      summary: Preview an invite
+      tags:
+        - boards
+  /api/v1/invites/{token}/join:
+    post:
+      description: Joins the board an open invite is for, and answers with the board; a member who joins again gets the board too. Needs a handle (handle_required).
+      operationId: joinInvite
+      parameters:
+        - description: The invite token from its link.
+          in: path
+          name: token
+          required: true
+          schema:
+            description: The invite token from its link.
+            pattern: ^[A-Za-z0-9_-]{22}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Board'
+          description: The board.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The account is suspended (suspended) or has no handle (handle_required).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The invite is unknown, expired or revoked (invite_gone).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The board has 200 members (board_full).
+      security:
+        - bearerAuth: []
+      summary: Join a board
+      tags:
+        - boards
   /api/v1/me:
     delete:
       description: 'Deletes the caller''s account, their memes with the stored images, and their reports. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.'
@@ -44,6 +593,53 @@ paths:
       security:
         - bearerAuth: []
       summary: The signed-in user
+      tags:
+        - me
+  /api/v1/me/boards:
+    get:
+      description: The boards the caller belongs to, most recently joined first, in cursor pages.
+      operationId: listMyBoards
+      parameters:
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BoardList'
+          description: One page of boards.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+      security:
+        - bearerAuth: []
+      summary: The caller's boards
       tags:
         - me
   /api/v1/me/handle:
@@ -94,7 +690,7 @@ paths:
         - me
   /api/v1/me/memes:
     get:
-      description: Every meme the caller saved, newest first, in every status, in cursor pages.
+      description: Every meme the caller saved, newest first, in every status, in cursor pages. A board meme the caller can no longer open, since they left its board, is a short item with restricted true; they can still delete it.
       operationId: listMyMemes
       parameters:
         - description: A next_cursor from the previous page.
@@ -120,7 +716,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MemeDetailList'
+                $ref: '#/components/schemas/MyMemeList'
           description: One page of memes.
         "400":
           content:
@@ -248,7 +844,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-          description: 'The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit (the panel''s balloons first, then the added bubbles).'
+          description: 'The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, bad_board (not a member of board_id), parent_board (a remix of a board meme must go to its board), area_unusable, or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit (the panel''s balloons first, then the added bubbles).'
         "429":
           content:
             application/problem+json:
@@ -343,7 +939,7 @@ paths:
         - memes
   /api/v1/memes/{id}/image:
     get:
-      description: The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone.
+      description: The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone. A board meme's image needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store. Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.
       operationId: getMemeImage
       parameters:
         - description: Short public ID.
@@ -370,6 +966,22 @@ paths:
             type:
               - "null"
               - integer
+        - description: 'A board meme''s image only: the expiry, in Unix seconds, from the signed URL in the meme.'
+          in: query
+          name: exp
+          schema:
+            description: 'A board meme''s image only: the expiry, in Unix seconds, from the signed URL in the meme.'
+            type:
+              - "null"
+              - string
+        - description: 'A board meme''s image only: the signature from the signed URL in the meme. A link meme''s image ignores exp and sig.'
+          in: query
+          name: sig
+          schema:
+            description: 'A board meme''s image only: the signature from the signed URL in the meme. A link meme''s image ignores exp and sig.'
+            type:
+              - "null"
+              - string
       responses:
         "200":
           content:
@@ -776,8 +1388,86 @@ components:
         - seed
         - tolerance
       type: object
+    Board:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          description: Short public ID; the board's page is /b/{id}.
+          type: string
+        member_count:
+          type: integer
+        name:
+          type: string
+        owner:
+          $ref: '#/components/schemas/BoardOwner'
+        role:
+          description: The caller's role.
+          enum:
+            - owner
+            - member
+          type: string
+      required:
+        - id
+        - name
+        - role
+        - owner
+        - member_count
+        - created_at
+      type: object
+    BoardList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Board'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
+    BoardOwner:
+      properties:
+        handle:
+          description: Null while the owner has not chosen one.
+          type:
+            - "null"
+            - string
+      required:
+        - handle
+      type: object
+    CreateBoardRequest:
+      properties:
+        name:
+          description: 1 to 60 characters after trimming, no control characters.
+          maxLength: 60
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
+    CreateInviteRequest:
+      properties:
+        expires_in_days:
+          description: 1, 7 (the default) or 30.
+          enum:
+            - 1
+            - 7
+            - 30
+          type: integer
+      type: object
     CreateMemeRequest:
       properties:
+        board_id:
+          description: The board to save to, which the caller belongs to; absent for the link lane. A remix of a board meme goes to that board.
+          pattern: ^[A-Za-z0-9_-]{8}$
+          type: string
         content:
           $ref: '#/components/schemas/MemeContent'
         idempotency_key:
@@ -797,6 +1487,26 @@ components:
         - content
         - idempotency_key
       type: object
+    CreatedInvite:
+      properties:
+        expires_at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        token:
+          description: Shown once; only its hash is kept.
+          type: string
+        url:
+          description: 'The link to share: the site''s /join/{token}.'
+          type: string
+      required:
+        - id
+        - token
+        - url
+        - expires_at
+      type: object
     FieldError:
       properties:
         detail:
@@ -806,6 +1516,66 @@ components:
       required:
         - field
         - detail
+      type: object
+    InviteBoard:
+      properties:
+        id:
+          description: 'The board''s short ID, only when member is true: a link does not tell anyone else the ID.'
+          type: string
+        member_count:
+          type: integer
+        name:
+          type: string
+        owner_handle:
+          type:
+            - "null"
+            - string
+      required:
+        - name
+        - owner_handle
+        - member_count
+      type: object
+    InviteList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/InviteSummary'
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    InvitePreview:
+      properties:
+        board:
+          $ref: '#/components/schemas/InviteBoard'
+        expires_at:
+          format: date-time
+          type: string
+        member:
+          description: The caller already belongs to the board. False without a token.
+          type: boolean
+      required:
+        - board
+        - expires_at
+        - member
+      type: object
+    InviteSummary:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+      required:
+        - id
+        - created_at
+        - expires_at
       type: object
     Me:
       properties:
@@ -847,6 +1617,37 @@ components:
         - created_at
         - handle_changeable_at
       type: object
+    Member:
+      properties:
+        handle:
+          description: Null while the member has not chosen one; the owner may be without one.
+          type:
+            - "null"
+            - string
+        joined_at:
+          format: date-time
+          type: string
+        role:
+          enum:
+            - owner
+            - member
+          type: string
+      required:
+        - handle
+        - role
+        - joined_at
+      type: object
+    MemberList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Member'
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
     MemeAreaText:
       properties:
         area_id:
@@ -868,6 +1669,17 @@ components:
             - string
       required:
         - handle
+      type: object
+    MemeBoard:
+      properties:
+        id:
+          description: The board's short ID.
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
       type: object
     MemeContent:
       properties:
@@ -902,6 +1714,13 @@ components:
         available:
           description: 'Anyone can open the meme''s link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn.'
           type: boolean
+        board:
+          anyOf:
+            - type: "null"
+            - $ref: '#/components/schemas/MemeBoard'
+              type: object
+          description: The board the meme was saved to; null for a meme of the link lane. A board meme is visible to the board's members only, and its image URL is signed and expires after about 10 minutes.
+          type: object
         content:
           $ref: '#/components/schemas/MemeContent'
         created_at:
@@ -953,6 +1772,7 @@ components:
         - parent_id
         - featured
         - mine
+        - board
         - status
         - available
         - hidden_reason
@@ -1032,6 +1852,27 @@ components:
         - height
         - source
       type: object
+    MyMemeItem:
+      oneOf:
+        - $ref: '#/components/schemas/MemeDetail'
+        - $ref: '#/components/schemas/RestrictedMeme'
+      type: object
+    MyMemeList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/MyMemeItem'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
     Problem:
       description: RFC 9457 problem detail.
       properties:
@@ -1077,6 +1918,34 @@ components:
           type: string
       required:
         - reason
+      type: object
+    RestrictedMeme:
+      properties:
+        board:
+          anyOf:
+            - type: "null"
+            - $ref: '#/components/schemas/MemeBoard'
+        created_at:
+          format: date-time
+          type: string
+        id:
+          description: Short public ID.
+          type: string
+        restricted:
+          description: 'Always true: tells this item from a MemeDetail.'
+          type: boolean
+        status:
+          enum:
+            - published
+            - hidden
+            - removed
+          type: string
+      required:
+        - id
+        - status
+        - created_at
+        - board
+        - restricted
       type: object
     SetHandleRequest:
       properties:

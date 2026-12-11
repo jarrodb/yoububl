@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,6 +67,7 @@ type MemeDetail struct {
 	ParentID     *string     `json:"parent_id" required:"true" description:"The meme this one remixes; null for none, or when that meme is no longer published."`
 	Featured     bool        `json:"featured" required:"true" description:"The meme is in Funnies."`
 	Mine         bool        `json:"mine" required:"true" description:"The caller made it."`
+	Board        *MemeBoard  `json:"board" required:"true" description:"The board the meme was saved to; null for a meme of the link lane. A board meme is visible to the board's members only, and its image URL is signed and expires after about 10 minutes."`
 	Status       string      `json:"status" required:"true" enum:"published,hidden,removed" description:"Hidden and removed memes answer 404 to everyone but their author."`
 	Available    bool        `json:"available" required:"true" description:"Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn."`
 	HiddenReason *string     `json:"hidden_reason" required:"true" description:"Why the meme is hidden or removed; set only when mine is true."`
@@ -80,6 +83,63 @@ func (m MemeDetail) ResponseStatus() int {
 		return http.StatusOK
 	}
 	return 0
+}
+
+// MemeBoard is the board a meme belongs to.
+type MemeBoard struct {
+	ID   string `json:"id" required:"true" description:"The board's short ID."`
+	Name string `json:"name" required:"true"`
+}
+
+// RestrictedMeme is a board meme of the caller's that the caller can no longer
+// open, since they left or were removed from its board. They can still delete it.
+type RestrictedMeme struct {
+	ID         string     `json:"id" required:"true" description:"Short public ID."`
+	Status     string     `json:"status" required:"true" enum:"published,hidden,removed"`
+	CreatedAt  time.Time  `json:"created_at" required:"true"`
+	Board      *MemeBoard `json:"board" required:"true"`
+	Restricted bool       `json:"restricted" required:"true" description:"Always true: tells this item from a MemeDetail."`
+}
+
+// MyMemeItem is an item of the caller's memes: a MemeDetail, or a RestrictedMeme
+// for a board meme they can no longer open.
+type MyMemeItem struct {
+	detail     *MemeDetail
+	restricted *RestrictedMeme
+}
+
+// JSONSchemaOneOf documents the item as either shape.
+func (MyMemeItem) JSONSchemaOneOf() []any { return []any{MemeDetail{}, RestrictedMeme{}} }
+
+// MarshalJSON writes the shape the item holds.
+func (m MyMemeItem) MarshalJSON() ([]byte, error) {
+	if m.restricted != nil {
+		return json.Marshal(m.restricted)
+	}
+	return json.Marshal(m.detail)
+}
+
+// UnmarshalJSON reads either shape, told apart by restricted.
+func (m *MyMemeItem) UnmarshalJSON(b []byte) error {
+	var probe struct {
+		Restricted bool `json:"restricted"`
+	}
+	if err := json.Unmarshal(b, &probe); err != nil {
+		return err
+	}
+	*m = MyMemeItem{}
+	if probe.Restricted {
+		m.restricted = new(RestrictedMeme)
+		return json.Unmarshal(b, m.restricted)
+	}
+	m.detail = new(MemeDetail)
+	return json.Unmarshal(b, m.detail)
+}
+
+// MyMemeList is a page of the caller's memes.
+type MyMemeList struct {
+	Items      []MyMemeItem `json:"items" required:"true"`
+	NextCursor *string      `json:"next_cursor" description:"Pass as cursor for the next page; absent on the last page."`
 }
 
 // MemeAuthor is who made a meme.
@@ -134,8 +194,10 @@ type memePath struct {
 
 // memeImageQuery adds the width to the version of imageQuery.
 type memeImageQuery struct {
-	V *string `query:"v" description:"Content version from the image URL; a version that is not the current one answers 404."`
-	W *int    `query:"w" description:"480, 960 or 1200: a JPEG scaled to this width, never upscaled. Without it the PNG."`
+	V   *string `query:"v" description:"Content version from the image URL; a version that is not the current one answers 404."`
+	W   *int    `query:"w" description:"480, 960 or 1200: a JPEG scaled to this width, never upscaled. Without it the PNG."`
+	Exp *string `query:"exp" description:"A board meme's image only: the expiry, in Unix seconds, from the signed URL in the meme."`
+	Sig *string `query:"sig" description:"A board meme's image only: the signature from the signed URL in the meme. A link meme's image ignores exp and sig."`
 }
 
 func pageParams(limit *int, cursor *string) (int, string) {
@@ -173,7 +235,7 @@ func (h *handlers) listMemes(ctx context.Context, q listMemesQuery) (MemeList, e
 	}
 	out := MemeList{Items: make([]MemeView, 0, len(page.Items))}
 	for _, m := range page.Items {
-		out.Items = append(out.Items, memeView(m))
+		out.Items = append(out.Items, h.memeView(m))
 	}
 	if page.Next != "" {
 		out.NextCursor = &page.Next
@@ -198,25 +260,32 @@ func (h *handlers) getMeme(ctx context.Context, p memePath) (MemeDetail, error) 
 	if err != nil {
 		return MemeDetail{}, err
 	}
-	return memeDetail(d, viewer), nil
+	return h.memeDetail(d, viewer), nil
 }
 
-func (h *handlers) listMyMemes(ctx context.Context, q listMyMemesQuery) (MemeDetailList, error) {
+func (h *handlers) listMyMemes(ctx context.Context, q listMyMemesQuery) (MyMemeList, error) {
 	p, err := auth.RequireUser(ctx)
 	if err != nil {
-		return MemeDetailList{}, err
+		return MyMemeList{}, err
 	}
 	limit, cursor := pageParams(q.Limit, q.Cursor)
 	page, err := h.memes.ListMine(ctx, p.UserID, cursor, limit)
 	if errors.Is(err, memes.ErrBadCursor) {
-		return MemeDetailList{}, problem.BadRequest("The cursor is not one this API issued.")
+		return MyMemeList{}, problem.BadRequest("The cursor is not one this API issued.")
 	}
 	if err != nil {
-		return MemeDetailList{}, err
+		return MyMemeList{}, err
 	}
-	out := MemeDetailList{Items: make([]MemeDetail, 0, len(page.Items))}
+	out := MyMemeList{Items: make([]MyMemeItem, 0, len(page.Items))}
 	for _, d := range page.Items {
-		out.Items = append(out.Items, memeDetail(d, &p.UserID))
+		if d.Restricted {
+			out.Items = append(out.Items, MyMemeItem{restricted: &RestrictedMeme{
+				ID: d.ShortID, Status: d.Status, CreatedAt: d.CreatedAt, Board: boardRef(d.Board), Restricted: true,
+			}})
+			continue
+		}
+		md := h.memeDetail(d, &p.UserID)
+		out.Items = append(out.Items, MyMemeItem{detail: &md})
 	}
 	if page.Next != "" {
 		out.NextCursor = &page.Next
@@ -243,14 +312,23 @@ func (h *handlers) deleteMeme(ctx context.Context, p memePath) (apispec.NoConten
 	return apispec.NoContent{}, nil
 }
 
-// imageCache lets a CDN or browser keep a meme image for an hour: a meme
-// hidden or deleted stops showing within that time. The URL's version (v)
+// imageCache lets a CDN or browser keep a link meme's image for an hour: a
+// meme hidden or deleted stops showing within that time. The URL's version (v)
 // does not make it immutable, since the meme's standing can change under it.
 const imageCache = "public, max-age=3600"
 
+// privateImage is for a board meme's image, and for every refusal, so that no
+// cache replays one viewer's answer to another.
+const privateImage = "private, no-store"
+
 // getMemeImage serves the stored render, or a JPEG of it at a given width.
-// Only a meme anyone may see has an image: a hidden or removed meme's is 404
-// even to its author. A versioned request must name the current version.
+// Only a meme that is published has an image: a hidden or removed meme's is
+// 404 even to its author. A versioned request must name the current version.
+// A board meme's image also needs the signed expiry its meme's URL carries,
+// which stands for the membership of whoever fetched the meme; anything wrong
+// with it is the same 404 as no meme, so a refusal does not show the meme
+// exists. Every one of those checks runs before a conditional request can be
+// answered 304.
 func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuery) (apispec.Blob, error) {
 	m, err := h.memes.Get(ctx, p.ID)
 	if errors.Is(err, memes.ErrNotFound) {
@@ -259,8 +337,17 @@ func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuer
 	if err != nil {
 		return apispec.Blob{}, err
 	}
-	if q.V != nil && *q.V != keyVersion(m.ImageKey) {
+	version := keyVersion(m.ImageKey)
+	if q.V != nil && *q.V != version {
 		return apispec.Blob{}, problem.NotFound()
+	}
+	cache := imageCache
+	if m.Board != nil {
+		exp, err := strconv.ParseInt(deref(q.Exp), 10, 64)
+		if err != nil || q.Sig == nil || !h.signer.valid(m.ShortID, version, exp, *q.Sig) {
+			return apispec.Blob{}, problem.NotFound()
+		}
+		cache = privateImage
 	}
 	key := m.ImageKey
 	if q.W != nil {
@@ -281,9 +368,11 @@ func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuer
 	if err != nil {
 		return apispec.Blob{}, fmt.Errorf("meme %s: %w", p.ID, err)
 	}
-	return apispec.Blob{ContentType: obj.ContentType, Size: obj.Size, ETag: obj.ETag, CacheControl: imageCache, Body: obj.Body}, nil
+	return apispec.Blob{ContentType: obj.ContentType, Size: obj.Size, ETag: obj.ETag, CacheControl: cache, Body: obj.Body}, nil
 }
 
+// memeView is m as the link lane shows it. A board meme's image URL is signed
+// (h.memeView).
 func memeView(m memes.Meme) MemeView {
 	return MemeView{
 		ID:     m.ShortID,
@@ -297,15 +386,39 @@ func memeView(m memes.Meme) MemeView {
 	}
 }
 
+// memeView is m with its image URL signed when it belongs to a board.
+func (h *handlers) memeView(m memes.Meme) MemeView {
+	v := memeView(m)
+	if m.Board != nil {
+		v.Image = "/api/v1/memes/" + m.ShortID + "/image?" + h.signer.query(m.ShortID, keyVersion(m.ImageKey))
+	}
+	return v
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func boardRef(b *memes.BoardRef) *MemeBoard {
+	if b == nil {
+		return nil
+	}
+	return &MemeBoard{ID: b.ShortID, Name: b.Name}
+}
+
 // memeDetail is d as viewer sees it. The reason a meme is hidden is for its
 // author only.
-func memeDetail(d memes.Detail, viewer *uuid.UUID) MemeDetail {
+func (h *handlers) memeDetail(d memes.Detail, viewer *uuid.UUID) MemeDetail {
 	mine := viewer != nil && d.AuthorID != nil && *viewer == *d.AuthorID
 	out := MemeDetail{
-		MemeView:  memeView(d.Meme),
+		MemeView:  h.memeView(d.Meme),
 		Content:   contentView(d.Content),
 		Author:    MemeAuthor{Handle: d.AuthorHandle},
 		ParentID:  d.ParentShortID,
+		Board:     boardRef(d.Board),
 		Featured:  d.FeaturedAt != nil,
 		Mine:      mine,
 		Status:    d.Status,

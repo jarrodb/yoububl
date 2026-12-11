@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { memePath, saveMeme } from '../api/saved'
 import type { ApiProblem, SaveRequest } from '../api/saved'
 import { useApiVersion } from '../api/useApiVersion'
+import { useAllBoards } from '../api/useBoards'
 import { useSignIn } from '../auth/actions'
 import { creditLine, useSource } from '../api/sources'
 import type { SourceView } from '../api/sources'
@@ -13,6 +14,7 @@ import { EmptyState } from '../shell/EmptyState'
 import { usePageTitle } from '../shell/usePageTitle'
 import { AddBar, AddedFields } from './builder/AddedFields'
 import { AddedOverlay } from './builder/AddedOverlay'
+import { SaveTo } from './builder/SaveTo'
 import { addedReducer, initAdded, toRenderer, withBubbles } from './builder/added'
 import type { Preset } from './builder/added'
 import { clearDraft, stashDraft } from './builder/draft'
@@ -25,6 +27,7 @@ export function Builder() {
   const { id = '' } = useParams()
   const [params] = useSearchParams()
   const from = params.get('from')
+  const boardParam = params.get('board')
   const source = useSource(id)
   const version = useApiVersion()
 
@@ -48,12 +51,28 @@ export function Builder() {
   if (source.status === 'loading' || version.status === 'loading') {
     return <p className="status">Loading panel…</p>
   }
-  return <Seeded key={`${source.source.id}|${from ?? ''}`} source={source.source} from={from} renderVersion={version.info.render} />
+  return <Seeded
+      key={`${source.source.id}|${from ?? ''}`}
+      source={source.source}
+      from={from}
+      boardParam={boardParam}
+      renderVersion={version.info.render}
+    />
 }
 
 /** Waits for the starting point (a kept draft or a remixed meme), then opens the editor. */
-function Seeded({ source, from, renderVersion }: { source: SourceView; from: string | null; renderVersion: string }) {
-  const seed = useSeed(source, from)
+function Seeded({
+  source,
+  from,
+  boardParam,
+  renderVersion,
+}: {
+  source: SourceView
+  from: string | null
+  boardParam: string | null
+  renderVersion: string
+}) {
+  const seed = useSeed(source, from, boardParam)
   if (seed.status === 'loading') {
     return (
       <p className="status" role="status">
@@ -61,7 +80,7 @@ function Seeded({ source, from, renderVersion }: { source: SourceView; from: str
       </p>
     )
   }
-  return <Editor source={source} from={from} renderVersion={renderVersion} seed={seed.seed} notice={seed.notice} />
+  return <Editor source={source} from={from} boardParam={boardParam} renderVersion={renderVersion} seed={seed.seed} notice={seed.notice} />
 }
 
 type Phase = { kind: 'preparing' } | { kind: 'ready' } | { kind: 'failed'; message: string }
@@ -106,12 +125,14 @@ interface EditorProps {
   source: SourceView
   /** The ?from the page was opened with. */
   from: string | null
+  /** The ?board the page was opened with. */
+  boardParam: string | null
   renderVersion: string
   seed: Seed | null
   notice: string | null
 }
 
-function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
+function Editor({ source, from, boardParam, renderVersion, seed, notice }: EditorProps) {
   const { isAuthenticated, isLoading: authLoading } = useAuth0()
   const signIn = useSignIn()
   const navigate = useNavigate()
@@ -140,6 +161,16 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
   )
   // The meme this one remixes; dropped when the server says it is gone.
   const [parentId, setParentId] = useState<string | null>(seed?.parentId ?? null)
+  const boards = useAllBoards(isAuthenticated)
+  // Where it saves: a board's short ID, or null for a link. A draft or a board meme's remix decides first, then ?board.
+  const [chosen, setChosen] = useState<string | null>(seed?.board !== undefined ? seed.board : boardParam)
+  const boardLocked = seed?.boardLocked ?? false
+  const boardKnown = boards.status === 'ready' && boards.boards.some((b) => b.id === chosen)
+  // The destination stays what was chosen. When the list failed to load, or no longer has the board, saving waits
+  // until the person retries or chooses another place: a meme meant for a board is never published as a link.
+  const boardBlocked: 'error' | 'missing' | null =
+    !isAuthenticated || chosen === null ? null : boards.status === 'error' ? 'error' : boards.status === 'ready' && !boardKnown ? 'missing' : null
+  const board = chosen
   const [saving, setSaving] = useState(false)
   // Set when the draft could not be kept for sign-in; the content it was for.
   const [unkept, setUnkept] = useState<Snapshot | null>(null)
@@ -148,7 +179,7 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
   const alive = useRef(true)
   // Focus that waits for the fields to unlock once a refused save settles.
   const afterSave = useRef<(() => void) | null>(null)
-  const saveKey = useRef<{ snap: Snapshot; parentId: string | null; key: string } | null>(null)
+  const saveKey = useRef<{ snap: Snapshot; parentId: string | null; board: string | null; key: string } | null>(null)
   // What the canvas shows; Download waits until it is the current state.
   const [shown, setShown] = useState<Shown | null>(null)
   const [active, setActive] = useState<number | null>(null)
@@ -161,8 +192,8 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
   // A kept draft is spent once the content changes; a save clears it too.
   const startSnap = useRef(snap)
   useEffect(() => {
-    if (snap !== startSnap.current) clearDraft(source.id, from)
-  }, [snap, source.id, from])
+    if (snap !== startSnap.current) clearDraft(source.id, from, boardParam)
+  }, [snap, source.id, from, boardParam])
 
   useEffect(() => {
     alive.current = true
@@ -334,6 +365,12 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
       } else {
         message = 'A bubble is full. Shorten its line, then save again.'
       }
+    } else if (problem.code === 'bad_board') {
+      message = 'You can no longer save to that board. Choose another place to save to.'
+      // The list may be stale: ask again, and the picker says if the board is gone.
+      boards.reload()
+    } else if (problem.code === 'parent_board') {
+      message = 'A remix of a board meme has to be saved to that same board.'
     } else if (problem.code === 'bad_parent') {
       message = 'The meme you are remixing is no longer available. Save again to post this as a new meme.'
       setParentId(null)
@@ -352,11 +389,11 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
   }
 
   async function save() {
-    if (saving) return
+    if (saving || boardBlocked !== null) return
     if (!isAuthenticated) {
       // The draft rides through sign-in in this tab and is restored on return.
       // If the browser will not keep it, ask before leaving: sign-in would lose the work.
-      if (!stashDraft(source.id, { texts, added: added.bubbles, parentId, from })) {
+      if (!stashDraft(source.id, { texts, added: added.bubbles, parentId, from, entry: boardParam, board: chosen, boardLocked })) {
         setUnkept(snap)
         return
       }
@@ -364,14 +401,16 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
       return
     }
     // One key per draft state, so a retry of the same content cannot save twice.
-    if (saveKey.current?.snap !== snap || saveKey.current.parentId !== parentId) {
-      saveKey.current = { snap, parentId, key: crypto.randomUUID() }
+    // Saving elsewhere is a different save, so Save to changing makes a new key too.
+    if (saveKey.current?.snap !== snap || saveKey.current.parentId !== parentId || saveKey.current.board !== board) {
+      saveKey.current = { snap, parentId, board, key: crypto.randomUUID() }
     }
     const body: SaveRequest = {
       source_id: source.id,
       content: { version: 2, areas: areas.map((a, i) => ({ area_id: a.id, text: snap.texts[i] ?? '' })), added: snap.added },
       idempotency_key: saveKey.current.key,
       ...(parentId ? { parent_id: parentId } : {}),
+      ...(board ? { board_id: board } : {}),
     }
     setSaving(true)
     setRefusal(null)
@@ -384,7 +423,7 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
     if (!alive.current) return
     setSaving(false)
     if (out.ok) {
-      clearDraft(source.id, from)
+      clearDraft(source.id, from, boardParam)
       void navigate(memePath(out.data.id), { state: { share: true } })
       return
     }
@@ -504,6 +543,18 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
             }}
           />
         </fieldset>
+        <fieldset className="builder-fields" disabled={saving}>
+          <SaveTo
+            boards={boards}
+            signedIn={isAuthenticated}
+            value={board}
+            blocked={boardBlocked}
+            onRetry={boards.reload}
+            locked={boardLocked}
+            lockedName={boards.boards.find((b) => b.id === chosen)?.name ?? null}
+            onChange={setChosen}
+          />
+        </fieldset>
         <div className="builder-actions">
           <button
             type="button"
@@ -511,7 +562,7 @@ function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
             onClick={() => {
               void save()
             }}
-            disabled={!hasText || !ready || saving || authLoading}
+            disabled={!hasText || !ready || saving || authLoading || boardBlocked !== null}
           >
             {saving ? 'Saving' : 'Save and share'}
           </button>

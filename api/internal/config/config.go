@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -31,6 +32,7 @@ type Config struct {
 	Auth        Auth
 	S3          S3
 	Share       Share
+	Images      Images
 	// WasmDir holds the renderer's WebAssembly build the API serves to
 	// browsers (render.wasm, wasm_exec.js). The image sets it; empty
 	// serves neither.
@@ -79,6 +81,42 @@ func (s Share) Require() error {
 	return errors.Join(errs...)
 }
 
+// MinSigningKeyBytes is the shortest key that signs image URLs.
+const MinSigningKeyBytes = 32
+
+// Images is what signs the URLs of board meme images.
+type Images struct {
+	// SigningKey is the HMAC key, decoded from base64. Every replica shares it.
+	SigningKey []byte
+}
+
+// Require reports an unset signing key. `serve` calls it.
+func (i Images) Require() error {
+	if len(i.SigningKey) == 0 {
+		return fmt.Errorf("%sIMAGE_SIGNING_KEY is required", Prefix)
+	}
+	return nil
+}
+
+// decodeSigningKey reads a base64 key of at least MinSigningKeyBytes. Its
+// errors never carry the key.
+func decodeSigningKey(s string) ([]byte, error) {
+	var key []byte
+	var err error
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if key, err = enc.DecodeString(s); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, errors.New("must be base64")
+	}
+	if len(key) < MinSigningKeyBytes {
+		return nil, fmt.Errorf("must decode to at least %d bytes", MinSigningKeyBytes)
+	}
+	return key, nil
+}
+
 // S3 is the image bucket. The AWS SDK reads AWS_REGION and credentials
 // itself.
 type S3 struct {
@@ -117,6 +155,13 @@ func Load(getenv Getenv) (*Config, error) {
 	}
 
 	var errs []error
+	if raw := get("IMAGE_SIGNING_KEY"); raw != "" {
+		key, err := decodeSigningKey(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%sIMAGE_SIGNING_KEY: %w", Prefix, err))
+		}
+		c.Images.SigningKey = key
+	}
 	if c.DatabaseURL == "" {
 		errs = append(errs, fmt.Errorf("%sDATABASE_URL is required", Prefix))
 	}

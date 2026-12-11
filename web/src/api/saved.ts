@@ -1,5 +1,15 @@
 import { createMeme, deleteMeme, getMeme, listMyMemes, reportMeme } from '../client'
-import type { CreateMemeRequest, MemeContent, MemeDetail, MemeDetailList, ReportRequest } from '../client'
+import type {
+  CreateMemeRequest,
+  MemeBoard,
+  MemeContent,
+  MemeDetail,
+  MemeDetailList,
+  MyMemeItem,
+  MyMemeList,
+  ReportRequest,
+  RestrictedMeme,
+} from '../client'
 
 // Saved memes: save, view, delete, report, and the signed-in user's own list.
 // The pages talk to this module only. It folds the generated client's
@@ -8,9 +18,23 @@ import type { CreateMemeRequest, MemeContent, MemeDetail, MemeDetailList, Report
 
 export type { MemeContent, MemeDetail, ReportRequest }
 export type SaveRequest = CreateMemeRequest
-export type MyMemesPage = MemeDetailList
+export type MemeDetailPage = MemeDetailList
+export type { MemeBoard, MyMemeItem, MyMemeList, RestrictedMeme }
+/** The board a meme belongs to. */
+export type BoardRef = MemeBoard
+export type MyMeme = MyMemeItem
+export type MyMemesPage = MyMemeList
 export type MemeStatus = MemeDetail['status']
 export type ReportReason = ReportRequest['reason']
+
+export function isRestricted(m: MyMeme): m is RestrictedMeme {
+  return 'restricted' in m && m.restricted
+}
+
+/** The board a meme was saved to, or null for a link meme. */
+export function memeBoard(m: MyMeme): BoardRef | null {
+  return m.board
+}
 
 export const REPORT_REASONS: readonly ReportReason[] = ['hateful', 'sexual', 'harassment', 'spam', 'other']
 
@@ -45,7 +69,7 @@ interface Raw<T> {
   response?: Response
 }
 
-async function call<T>(run: () => Promise<Raw<T>>): Promise<Outcome<T>> {
+export async function call<T>(run: () => Promise<Raw<T>>): Promise<Outcome<T>> {
   try {
     const res = await run()
     if (res.response?.ok && res.error === undefined) {

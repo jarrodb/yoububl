@@ -46,7 +46,55 @@ export type AreaView = {
     tolerance: number;
 };
 
+export type Board = {
+    created_at: string;
+    /**
+     * Short public ID; the board's page is /b/{id}.
+     */
+    id: string;
+    member_count: number;
+    name: string;
+    owner: BoardOwner;
+    /**
+     * The caller's role.
+     */
+    role: 'owner' | 'member';
+};
+
+export type BoardList = {
+    items: Array<Board> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type BoardOwner = {
+    /**
+     * Null while the owner has not chosen one.
+     */
+    handle: null | string;
+};
+
+export type CreateBoardRequest = {
+    /**
+     * 1 to 60 characters after trimming, no control characters.
+     */
+    name: string;
+};
+
+export type CreateInviteRequest = {
+    /**
+     * 1, 7 (the default) or 30.
+     */
+    expires_in_days?: 1 | 7 | 30;
+};
+
 export type CreateMemeRequest = {
+    /**
+     * The board to save to, which the caller belongs to; absent for the link lane. A remix of a board meme goes to that board.
+     */
+    board_id?: string;
     content: MemeContent;
     /**
      * Made by the client for each draft; saving it again returns the meme it made the first time.
@@ -62,9 +110,51 @@ export type CreateMemeRequest = {
     source_id: string;
 };
 
+export type CreatedInvite = {
+    expires_at: string;
+    id: string;
+    /**
+     * Shown once; only its hash is kept.
+     */
+    token: string;
+    /**
+     * The link to share: the site's /join/{token}.
+     */
+    url: string;
+};
+
 export type FieldError = {
     detail: string;
     field: string;
+};
+
+export type InviteBoard = {
+    /**
+     * The board's short ID, only when member is true: a link does not tell anyone else the ID.
+     */
+    id?: string;
+    member_count: number;
+    name: string;
+    owner_handle: null | string;
+};
+
+export type InviteList = {
+    items: Array<InviteSummary> | null;
+};
+
+export type InvitePreview = {
+    board: InviteBoard;
+    expires_at: string;
+    /**
+     * The caller already belongs to the board. False without a token.
+     */
+    member: boolean;
+};
+
+export type InviteSummary = {
+    created_at: string;
+    expires_at: string;
+    id: string;
 };
 
 export type Me = {
@@ -88,6 +178,19 @@ export type Me = {
     status: 'active' | 'suspended';
 };
 
+export type Member = {
+    /**
+     * Null while the member has not chosen one; the owner may be without one.
+     */
+    handle: null | string;
+    joined_at: string;
+    role: 'owner' | 'member';
+};
+
+export type MemberList = {
+    items: Array<Member> | null;
+};
+
 export type MemeAreaText = {
     area_id: string;
     text: string;
@@ -98,6 +201,14 @@ export type MemeAuthor = {
      * Null until the author chooses one.
      */
     handle: null | string;
+};
+
+export type MemeBoard = {
+    /**
+     * The board's short ID.
+     */
+    id: string;
+    name: string;
 };
 
 export type MemeContent = {
@@ -118,6 +229,10 @@ export type MemeDetail = {
      * Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn.
      */
     available: boolean;
+    /**
+     * The board the meme was saved to; null for a meme of the link lane. A board meme is visible to the board's members only, and its image URL is signed and expires after about 10 minutes.
+     */
+    board: null | MemeBoard;
     content: MemeContent;
     created_at: string;
     /**
@@ -194,6 +309,16 @@ export type MemeView = {
     width: number;
 };
 
+export type MyMemeItem = MemeDetail | RestrictedMeme;
+
+export type MyMemeList = {
+    items: Array<MyMemeItem> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
 /**
  * RFC 9457 problem detail.
  */
@@ -223,6 +348,20 @@ export type ReportRequest = {
      */
     note?: string;
     reason: 'hateful' | 'sexual' | 'harassment' | 'spam' | 'other';
+};
+
+export type RestrictedMeme = {
+    board: null | MemeBoard;
+    created_at: string;
+    /**
+     * Short public ID.
+     */
+    id: string;
+    /**
+     * Always true: tells this item from a MemeDetail.
+     */
+    restricted: boolean;
+    status: 'published' | 'hidden' | 'removed';
 };
 
 export type SetHandleRequest = {
@@ -291,6 +430,472 @@ export type Version = {
     version: string;
 };
 
+export type CreateBoardData = {
+    body: CreateBoardRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/boards';
+};
+
+export type CreateBoardErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The account is suspended (suspended).
+     */
+    403: Problem;
+    /**
+     * bad_name or board_limit.
+     */
+    422: Problem;
+};
+
+export type CreateBoardError = CreateBoardErrors[keyof CreateBoardErrors];
+
+export type CreateBoardResponses = {
+    /**
+     * The board.
+     */
+    201: Board;
+};
+
+export type CreateBoardResponse = CreateBoardResponses[keyof CreateBoardResponses];
+
+export type DeleteBoardData = {
+    body?: never;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/boards/{id}';
+};
+
+export type DeleteBoardErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is a member, not the owner (not_owner),.
+     */
+    403: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+};
+
+export type DeleteBoardError = DeleteBoardErrors[keyof DeleteBoardErrors];
+
+export type DeleteBoardResponses = {
+    /**
+     * The board is gone.
+     */
+    204: void;
+};
+
+export type DeleteBoardResponse = DeleteBoardResponses[keyof DeleteBoardResponses];
+
+export type GetBoardData = {
+    body?: never;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/boards/{id}';
+};
+
+export type GetBoardErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+};
+
+export type GetBoardError = GetBoardErrors[keyof GetBoardErrors];
+
+export type GetBoardResponses = {
+    /**
+     * The board.
+     */
+    200: Board;
+};
+
+export type GetBoardResponse = GetBoardResponses[keyof GetBoardResponses];
+
+export type ListBoardInvitesData = {
+    body?: never;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/boards/{id}/invites';
+};
+
+export type ListBoardInvitesErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is a member, not the owner (not_owner),.
+     */
+    403: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+};
+
+export type ListBoardInvitesError = ListBoardInvitesErrors[keyof ListBoardInvitesErrors];
+
+export type ListBoardInvitesResponses = {
+    /**
+     * The invites.
+     */
+    200: InviteList;
+};
+
+export type ListBoardInvitesResponse = ListBoardInvitesResponses[keyof ListBoardInvitesResponses];
+
+export type CreateBoardInviteData = {
+    body: CreateInviteRequest;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/boards/{id}/invites';
+};
+
+export type CreateBoardInviteErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is a member, not the owner (not_owner),.
+     */
+    403: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+    /**
+     * bad_expiry or invite_limit.
+     */
+    422: Problem;
+};
+
+export type CreateBoardInviteError = CreateBoardInviteErrors[keyof CreateBoardInviteErrors];
+
+export type CreateBoardInviteResponses = {
+    /**
+     * The invite.
+     */
+    201: CreatedInvite;
+};
+
+export type CreateBoardInviteResponse = CreateBoardInviteResponses[keyof CreateBoardInviteResponses];
+
+export type RevokeBoardInviteData = {
+    body?: never;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+        /**
+         * The invite's ID.
+         */
+        invite_id: string;
+    };
+    query?: never;
+    url: '/api/v1/boards/{id}/invites/{invite_id}';
+};
+
+export type RevokeBoardInviteErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is a member, not the owner (not_owner),.
+     */
+    403: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+};
+
+export type RevokeBoardInviteError = RevokeBoardInviteErrors[keyof RevokeBoardInviteErrors];
+
+export type RevokeBoardInviteResponses = {
+    /**
+     * The invite is revoked.
+     */
+    204: void;
+};
+
+export type RevokeBoardInviteResponse = RevokeBoardInviteResponses[keyof RevokeBoardInviteResponses];
+
+export type ListBoardMembersData = {
+    body?: never;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/boards/{id}/members';
+};
+
+export type ListBoardMembersErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+};
+
+export type ListBoardMembersError = ListBoardMembersErrors[keyof ListBoardMembersErrors];
+
+export type ListBoardMembersResponses = {
+    /**
+     * The members.
+     */
+    200: MemberList;
+};
+
+export type ListBoardMembersResponse = ListBoardMembersResponses[keyof ListBoardMembersResponses];
+
+export type RemoveBoardMemberData = {
+    body?: never;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+        /**
+         * The member's handle.
+         */
+        handle: string;
+    };
+    query?: never;
+    url: '/api/v1/boards/{id}/members/{handle}';
+};
+
+export type RemoveBoardMemberErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is a member, not the owner (not_owner),.
+     */
+    403: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+    /**
+     * The owner tried to leave (owner_cannot_leave).
+     */
+    422: Problem;
+};
+
+export type RemoveBoardMemberError = RemoveBoardMemberErrors[keyof RemoveBoardMemberErrors];
+
+export type RemoveBoardMemberResponses = {
+    /**
+     * The member is gone.
+     */
+    204: void;
+};
+
+export type RemoveBoardMemberResponse = RemoveBoardMemberResponses[keyof RemoveBoardMemberResponses];
+
+export type ListBoardMemesData = {
+    body?: never;
+    path: {
+        /**
+         * The board's short ID.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/boards/{id}/memes';
+};
+
+export type ListBoardMemesErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * No such board, or the caller does not belong to it (not_found).
+     */
+    404: Problem;
+};
+
+export type ListBoardMemesError = ListBoardMemesErrors[keyof ListBoardMemesErrors];
+
+export type ListBoardMemesResponses = {
+    /**
+     * One page of memes.
+     */
+    200: MemeDetailList;
+};
+
+export type ListBoardMemesResponse = ListBoardMemesResponses[keyof ListBoardMemesResponses];
+
+export type GetInviteData = {
+    body?: never;
+    path: {
+        /**
+         * The invite token from its link.
+         */
+        token: string;
+    };
+    query?: never;
+    url: '/api/v1/invites/{token}';
+};
+
+export type GetInviteErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * The invite is unknown, expired or revoked (invite_gone).
+     */
+    404: Problem;
+};
+
+export type GetInviteError = GetInviteErrors[keyof GetInviteErrors];
+
+export type GetInviteResponses = {
+    /**
+     * The invite.
+     */
+    200: InvitePreview;
+};
+
+export type GetInviteResponse = GetInviteResponses[keyof GetInviteResponses];
+
+export type JoinInviteData = {
+    body?: never;
+    path: {
+        /**
+         * The invite token from its link.
+         */
+        token: string;
+    };
+    query?: never;
+    url: '/api/v1/invites/{token}/join';
+};
+
+export type JoinInviteErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The account is suspended (suspended) or has no handle (handle_required).
+     */
+    403: Problem;
+    /**
+     * The invite is unknown, expired or revoked (invite_gone).
+     */
+    404: Problem;
+    /**
+     * The board has 200 members (board_full).
+     */
+    409: Problem;
+};
+
+export type JoinInviteError = JoinInviteErrors[keyof JoinInviteErrors];
+
+export type JoinInviteResponses = {
+    /**
+     * The board.
+     */
+    200: Board;
+};
+
+export type JoinInviteResponse = JoinInviteResponses[keyof JoinInviteResponses];
+
 export type DeleteMeData = {
     body?: never;
     path?: never;
@@ -340,6 +945,44 @@ export type GetMeResponses = {
 };
 
 export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type ListMyBoardsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/me/boards';
+};
+
+export type ListMyBoardsErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+};
+
+export type ListMyBoardsError = ListMyBoardsErrors[keyof ListMyBoardsErrors];
+
+export type ListMyBoardsResponses = {
+    /**
+     * One page of boards.
+     */
+    200: BoardList;
+};
+
+export type ListMyBoardsResponse = ListMyBoardsResponses[keyof ListMyBoardsResponses];
 
 export type SetMyHandleData = {
     body: SetHandleRequest;
@@ -411,7 +1054,7 @@ export type ListMyMemesResponses = {
     /**
      * One page of memes.
      */
-    200: MemeDetailList;
+    200: MyMemeList;
 };
 
 export type ListMyMemesResponse = ListMyMemesResponses[keyof ListMyMemesResponses];
@@ -483,7 +1126,7 @@ export type CreateMemeErrors = {
      */
     404: Problem;
     /**
-     * The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit (the panel's balloons first, then the added bubbles).
+     * The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, bad_board (not a member of board_id), parent_board (a remix of a board meme must go to its board), area_unusable, or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit (the panel's balloons first, then the added bubbles).
      */
     422: Problem;
     /**
@@ -600,6 +1243,14 @@ export type GetMemeImageData = {
          * 480, 960 or 1200: a JPEG scaled to this width, never upscaled. Without it the PNG.
          */
         w?: null | number;
+        /**
+         * A board meme's image only: the expiry, in Unix seconds, from the signed URL in the meme.
+         */
+        exp?: null | string;
+        /**
+         * A board meme's image only: the signature from the signed URL in the meme. A link meme's image ignores exp and sig.
+         */
+        sig?: null | string;
     };
     url: '/api/v1/memes/{id}/image';
 };

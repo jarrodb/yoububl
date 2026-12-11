@@ -29,6 +29,15 @@ api:
     share:
       webOrigin: ""
       publicUrl: "https://yoububl.com"
+  # The HMAC key that signs board meme image URLs: base64, 32 bytes or more,
+  # the same on every replica. Production names a Secret that holds it under
+  # secretKey (sync one from AWS Secrets Manager through externalSecrets.secrets
+  # with a property of that name); the template requires it. devKey is for the
+  # local cluster only: the chart writes it to a Secret of its own.
+  imageSigning:
+    existingSecret: ""
+    secretKey: image-signing-key
+    devKey: ""
   extraEnv: []
   resources:
     requests:

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { EXPIRY_MARGIN_MS, msUntilExpiry } from './expiry'
 
 interface ShareSheetProps {
   id: string
@@ -6,6 +7,18 @@ interface ShareSheetProps {
   image: string
   /** Moves focus into the sheet when it mounts, for the page that opens it after a save. */
   focusOnOpen?: boolean
+  /** Set for a board meme: its link opens only for the board's members, and the system share sheet is not offered. */
+  board?: { name: string } | null
+  /** Asks for the meme again and answers with its image path as it is now. A board meme's signed URL runs out. */
+  refreshImage?: () => Promise<string | null>
+}
+
+/** Starts a download of a URL without a link on the page. */
+function download(href: string, name: string) {
+  const a = document.createElement('a')
+  a.href = href
+  a.download = name
+  a.click()
 }
 
 type Notice = { kind: 'copied' } | { kind: 'manual' } | { kind: 'share-failed' } | null
@@ -13,7 +26,7 @@ type Notice = { kind: 'copied' } | { kind: 'manual' } | { kind: 'share-failed' }
 const canShare = (): boolean => 'share' in navigator
 
 /** The link and what to do with it: send it, copy it, or keep the file. */
-export function ShareSheet({ id, image, focusOnOpen = false }: ShareSheetProps) {
+export function ShareSheet({ id, image, focusOnOpen = false, board = null, refreshImage }: ShareSheetProps) {
   const url = `${window.location.origin}/m/${id}`
   const field = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -56,7 +69,8 @@ export function ShareSheet({ id, image, focusOnOpen = false }: ShareSheetProps) 
     }
   }
 
-  const sharing = canShare()
+  // A board meme's link is for members; handing it to an app's share sheet invites sending it to everyone.
+  const sharing = canShare() && board === null
   const copied = notice?.kind === 'copied'
   return (
     <section className="sheet" aria-label="Share">
@@ -98,10 +112,26 @@ export function ShareSheet({ id, image, focusOnOpen = false }: ShareSheetProps) 
         >
           {copied ? 'Copied' : 'Copy link'}
         </button>
-        <a className="button" href={image} download={`yoububl-${id}.png`}>
+        <a
+          className="button"
+          href={image}
+          download={`yoububl-${id}.png`}
+          onClick={(e) => {
+            // A board meme's URL is signed and expires. One that is out of time, or about to be, would answer 404:
+            // fetch the meme again and download from the fresh URL instead.
+            if (board === null || !refreshImage) return
+            const left = msUntilExpiry(image)
+            if (left !== null && left > EXPIRY_MARGIN_MS) return
+            e.preventDefault()
+            void refreshImage().then((fresh) => {
+              download(fresh ?? image, `yoububl-${id}.png`)
+            })
+          }}
+        >
           Download
         </a>
       </div>
+      {board && <p className="field-note">Only members of {board.name} can open this link.</p>}
       <p className="field-note" role="status">
         {notice?.kind === 'copied' && 'Link copied.'}
         {notice?.kind === 'manual' && 'Copying did not work. The link is selected: copy it by hand.'}

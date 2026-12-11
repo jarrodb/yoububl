@@ -1,6 +1,9 @@
 package config_test
 
 import (
+	"bytes"
+	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -140,4 +143,44 @@ func TestShareRequire(t *testing.T) {
 	assert.ErrorContains(t, err, "YOUBUBL_WEB_ORIGIN is required")
 	assert.ErrorContains(t, err, "YOUBUBL_PUBLIC_URL is required")
 	assert.ErrorContains(t, config.Share{WebOrigin: "http://web:8080"}.Require(), "YOUBUBL_PUBLIC_URL is required")
+}
+
+func TestImageSigningKey(t *testing.T) {
+	t.Parallel()
+
+	key32 := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("k"), 32))
+	tests := []struct {
+		name    string
+		value   string
+		wantLen int
+		wantErr string
+	}{
+		{name: "unset is allowed to load, serve requires it"},
+		{name: "32 bytes", value: key32, wantLen: 32},
+		{name: "longer", value: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("k"), 48)), wantLen: 48},
+		{name: "unpadded", value: strings.TrimRight(key32, "="), wantLen: 32},
+		{name: "31 bytes", value: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("k"), 31)), wantErr: "must decode to at least 32 bytes"},
+		{name: "not base64", value: "not base64 at all!!", wantErr: "must be base64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, err := config.Load(env(map[string]string{"YOUBUBL_DATABASE_URL": "postgres://u@db/y", "YOUBUBL_IMAGE_SIGNING_KEY": tt.value}))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, "YOUBUBL_IMAGE_SIGNING_KEY")
+				assert.ErrorContains(t, err, tt.wantErr)
+				if tt.value != "" {
+					assert.NotContains(t, err.Error(), tt.value, "the key is never in an error")
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, c.Images.SigningKey, tt.wantLen)
+			if tt.wantLen == 0 {
+				assert.ErrorContains(t, c.Images.Require(), "YOUBUBL_IMAGE_SIGNING_KEY is required")
+				return
+			}
+			assert.NoError(t, c.Images.Require())
+		})
+	}
 }

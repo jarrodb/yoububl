@@ -2,8 +2,11 @@ import { Route, Routes } from 'react-router'
 import { MeProvider } from './auth/MeProvider'
 import { RequireSignIn } from './auth/RequireSignIn'
 import { Account } from './pages/Account'
+import { Board } from './pages/Board'
+import { Boards } from './pages/Boards'
 import { Builder } from './pages/Builder'
 import { Funnies } from './pages/Funnies'
+import { Join } from './pages/Join'
 import { Make } from './pages/Make'
 import { Meme } from './pages/Meme'
 import { MyMemes } from './pages/MyMemes'
@@ -38,6 +41,23 @@ export function App() {
             }
           />
           <Route path="m/:id" element={<Meme />} />
+          <Route path="join/:token" element={<Join />} />
+          <Route
+            path="boards"
+            element={
+              <RequireSignIn>
+                <Boards />
+              </RequireSignIn>
+            }
+          />
+          <Route
+            path="b/:id"
+            element={
+              <RequireSignIn>
+                <Board />
+              </RequireSignIn>
+            }
+          />
           <Route
             path="account/memes"
             element={

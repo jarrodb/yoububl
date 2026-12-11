@@ -87,10 +87,12 @@ func TestServeNeedsShareURLs(t *testing.T) {
 	t.Setenv("YOUBUBL_AUTH_AUDIENCE", "https://yoububl.test/api")
 	t.Setenv("YOUBUBL_WEB_ORIGIN", "")
 	t.Setenv("YOUBUBL_PUBLIC_URL", "")
+	t.Setenv("YOUBUBL_IMAGE_SIGNING_KEY", "")
 
 	_, err := execute(t, "serve")
 	assert.ErrorContains(t, err, "YOUBUBL_WEB_ORIGIN is required")
 	assert.ErrorContains(t, err, "YOUBUBL_PUBLIC_URL is required")
+	assert.ErrorContains(t, err, "YOUBUBL_IMAGE_SIGNING_KEY is required")
 }
 
 func TestBadLogLevel(t *testing.T) {
@@ -126,6 +128,7 @@ func TestWorkRefusesAheadDatabase(t *testing.T) {
 	t.Setenv("YOUBUBL_AUTH_AUDIENCE", "https://yoububl.test/api")
 	t.Setenv("YOUBUBL_WEB_ORIGIN", "http://web:8080")
 	t.Setenv("YOUBUBL_PUBLIC_URL", "https://yoububl.test")
+	t.Setenv("YOUBUBL_IMAGE_SIGNING_KEY", "dGVzdC1rZXktdGVzdC1rZXktdGVzdC1rZXktdGVzdC1rZXk=")
 
 	pool, err := db.New(context.Background(), url)
 	require.NoError(t, err)

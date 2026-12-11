@@ -33,7 +33,7 @@ func newServe() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := errors.Join(cfg.Auth.Require(), cfg.Share.Require()); err != nil {
+			if err := errors.Join(cfg.Auth.Require(), cfg.Share.Require(), cfg.Images.Require()); err != nil {
 				return err
 			}
 			pool, err := db.New(ctx, cfg.DatabaseURL)
@@ -56,11 +56,13 @@ func newServe() *cobra.Command {
 			h, err := server.New(server.Deps{
 				Log: log, DB: pool,
 				Sources: sources.New(pool.Pool), Memes: memes.New(pool.Pool), Objects: objects,
-				Users:     users.New(pool.Pool),
-				Validator: auth.NewTokenValidator(cfg.Auth.Issuer, cfg.Auth.Audience, keys),
-				WasmDir:   cfg.WasmDir,
-				WebOrigin: cfg.Share.WebOrigin,
-				PublicURL: cfg.Share.PublicURL,
+				Users:           users.New(pool.Pool),
+				Validator:       auth.NewTokenValidator(cfg.Auth.Issuer, cfg.Auth.Audience, keys),
+				WasmDir:         cfg.WasmDir,
+				WebOrigin:       cfg.Share.WebOrigin,
+				PublicURL:       cfg.Share.PublicURL,
+				Boards:          memes.New(pool.Pool),
+				ImageSigningKey: cfg.Images.SigningKey,
 			})
 			if err != nil {
 				return err

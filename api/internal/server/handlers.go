@@ -22,9 +22,13 @@ type handlers struct {
 	db      Pinger
 	sources SourceStore
 	memes   MemeStore
+	boards  BoardStore
 	objects ObjectStore
 	users   UserStore
 	wasmDir string
+
+	signer    imageSigner
+	publicURL string
 
 	saves    *saveLimits
 	prepared *preparedCache

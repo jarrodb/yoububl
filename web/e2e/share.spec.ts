@@ -1,32 +1,9 @@
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
-import { accountButton, deleteAccount, pickHandle, signInAs, unique } from './auth'
+import { accountButton, deleteAccount, signInAs, pickHandle, unique } from './auth'
+import { MEME_URL, newAccount, openBuilder, panelWithBubbles } from './flows'
 
 // Needs seeded panels (just seed <bundle>); skipped on an empty library.
 // Each test makes its own account and deletes it at the end.
-
-const MEME_URL = /\/m\/[A-Za-z0-9_-]{8}$/
-
-/** A panel with bubbles, from the seeded library. */
-async function panelWithBubbles(request: { get: (url: string) => Promise<{ ok: () => boolean; json: () => Promise<unknown> }> }): Promise<string | null> {
-  const res = await request.get('/api/v1/sources?limit=24')
-  expect(res.ok()).toBeTruthy()
-  const { items } = (await res.json()) as { items: { id: string; areas: unknown[] | null }[] }
-  return items.find((s) => (s.areas?.length ?? 0) > 0)?.id ?? null
-}
-
-async function openBuilder(page: Page, sourceId: string, query = '') {
-  await page.goto(`/make/${sourceId}${query}`)
-  await expect(page.getByLabel('Bubble 1', { exact: true })).toBeEnabled({ timeout: 30_000 })
-}
-
-/** Signs in from the top bar as a new account and picks its handle. */
-async function newAccount(page: Page, handle: string) {
-  await page.getByRole('banner').getByRole('button', { name: 'Sign in' }).click()
-  await signInAs(page, `${handle}@yoububl.test`)
-  await pickHandle(page, handle)
-  await expect(accountButton(page, handle)).toBeVisible()
-}
 
 test.describe.configure({ mode: 'serial' })
 

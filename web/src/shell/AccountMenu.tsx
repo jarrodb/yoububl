@@ -155,6 +155,17 @@ export function AccountMenu() {
           >
             My memes
           </Link>
+          <Link
+            to="/boards"
+            role="menuitem"
+            tabIndex={-1}
+            className="menu-item"
+            onClick={() => {
+              close(true)
+            }}
+          >
+            Boards
+          </Link>
           <button
             type="button"
             role="menuitem"
