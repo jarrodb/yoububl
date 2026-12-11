@@ -14,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jarrodb/yoububl/api/internal/render"
 )
 
 // ErrNotFound is a meme that does not exist or is not published.
@@ -22,13 +24,16 @@ var ErrNotFound = errors.New("meme not found")
 // ErrBadCursor is a cursor this package did not issue.
 var ErrBadCursor = errors.New("bad cursor")
 
-// ContentVersion is the schema version of Content.
-const ContentVersion = 1
+// ContentVersion is the schema version of Content. Version 2 added Added;
+// version 1 content has none and reads the same.
+const ContentVersion = 2
 
-// Content is a meme's text, one entry per area of its source.
+// Content is a meme's text, one entry per area of its source, and the
+// bubbles it draws over the panel, painted in order after the areas.
 type Content struct {
-	Version int        `json:"version"`
-	Areas   []AreaText `json:"areas"`
+	Version int            `json:"version"`
+	Areas   []AreaText     `json:"areas"`
+	Added   []render.Added `json:"added,omitempty"`
 }
 
 // AreaText is the text set into one area.

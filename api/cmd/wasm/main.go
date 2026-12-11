@@ -3,11 +3,12 @@
 // Command wasm exposes the render package to the browser builder:
 //
 //	youbublPrepare(rgba, width, height, specJSON) -> {id, areas, ms} | {error}
-//	youbublLetter(id, textsJSON) -> {rgba, areas, ms} | {error}
+//	youbublLetter(id, textsJSON[, addedJSON]) -> {rgba, areas, ms} | {error}
 //	youbublRelease(id)
 //
-// Prepare clears the panel once; Letter fits and composites the texts on
-// every keystroke. Areas from Prepare carry each balloon's normalized bounds
+// Prepare clears the panel once; Letter fits and composites the texts, and
+// paints any added bubbles, on every keystroke. Letter's areas list the
+// panel's areas first, then the added bubbles. Areas from Prepare carry each balloon's normalized bounds
 // and whether its fill leaked (a leaked area cannot be lettered).
 package main
 
@@ -84,8 +85,14 @@ func letter(_ js.Value, args []js.Value) any {
 	if err := json.Unmarshal([]byte(args[1].String()), &texts); err != nil {
 		return fail(err)
 	}
+	var added []render.Added
+	if len(args) > 2 && args[2].Type() == js.TypeString {
+		if err := json.Unmarshal([]byte(args[2].String()), &added); err != nil {
+			return fail(err)
+		}
+	}
 	start := time.Now()
-	res, err := p.Letter(texts)
+	res, err := p.Compose(texts, added)
 	if err != nil {
 		return fail(err)
 	}

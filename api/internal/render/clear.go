@@ -38,6 +38,10 @@ type cleared struct {
 	tiles                    []image.Point
 	tol                      float64
 	letterH                  float64 // median height of the original glyphs, pixels; 0 if none
+	// uniform paints one paper color under the grain instead of the local
+	// paper color around each pixel: for added bubbles over busy art, where
+	// the nearby clean pixels disagree.
+	uniform bool
 }
 
 // autoTolerances are tried tightest first when an area's tolerance is 0. The
@@ -367,6 +371,9 @@ func (c *cleared) paint(dst, src *image.RGBA, seed uint64) {
 		return t[y1*stride+x1] - t[y0*stride+x1] - t[y1*stride+x0] + t[y0*stride+x0]
 	}
 	local := func(x, y int) (r, g, b float64) {
+		if c.uniform {
+			return float64(c.paper.R), float64(c.paper.G), float64(c.paper.B)
+		}
 		lx, ly := x-box.Min.X, y-box.Min.Y
 		for _, rad := range smoothRadii {
 			x0, y0 := max(lx-rad, 0), max(ly-rad, 0)

@@ -15,7 +15,7 @@ interface GoRuntime {
 interface YoubublGlobals {
   Go: new () => GoRuntime
   youbublPrepare(rgba: Uint8ClampedArray, w: number, h: number, spec: string): { id: number; areas: string; ms: number } | { error: string }
-  youbublLetter(id: number, texts: string): { rgba: Uint8ClampedArray; areas: string; ms: number } | { error: string }
+  youbublLetter(id: number, texts: string, added: string): { rgba: Uint8ClampedArray; areas: string; ms: number } | { error: string }
   youbublRelease(id: number): void
 }
 
@@ -51,7 +51,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
         break
       }
       case 'letter': {
-        const out = g.youbublLetter(req.id, JSON.stringify(req.texts))
+        const out = g.youbublLetter(req.id, JSON.stringify(req.texts), JSON.stringify(req.added))
         if ('error' in out) throw new Error(out.error)
         reply({ kind: 'lettered', seq: req.seq, rgba: out.rgba, areas: JSON.parse(out.areas) as never, ms: out.ms }, [out.rgba.buffer])
         break

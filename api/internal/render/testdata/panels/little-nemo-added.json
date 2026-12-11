@@ -1,0 +1,7 @@
+{"source_id":"little-nemo-1906-10-21-p3","image":"little-nemo-1906-10-21-p3.png","areas":[
+ {"seed":[0.548,0.437],"tolerance":0,"text":"The wifi password changed again"},
+ {"seed":[0.795,0.563],"tolerance":0,"text":"Who would do such a thing"}],
+ "added":[
+ {"kind":"oval","box":[0.05,0.05,0.45,0.25],"tail":[0.30,0.40],"style":"balloon","text":"Is this a dream or a group chat?"},
+ {"kind":"box","box":[0.55,0.82,0.95,0.95],"style":"blend","text":"Later that night"}
+ ]}

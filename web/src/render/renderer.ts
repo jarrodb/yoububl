@@ -1,4 +1,4 @@
-import type { LetteredArea, PreparedArea, RenderSpec, WorkerRequest, WorkerResponse } from './protocol'
+import type { AddedBubble, LetteredArea, PreparedArea, RenderSpec, WorkerRequest, WorkerResponse } from './protocol'
 import RenderWorker from './render.worker?worker'
 
 // Omit distributed over the union, so each request keeps its own fields.
@@ -46,9 +46,12 @@ export class Renderer {
     return { id: r.id, areas: r.areas }
   }
 
-  /** Letters texts into a prepared panel. */
-  async letter(id: number, texts: string[]): Promise<{ rgba: Uint8ClampedArray; areas: LetteredArea[] }> {
-    const r = await this.send({ kind: 'letter', id, texts })
+  /**
+   * Letters texts into a prepared panel and paints the added bubbles over it.
+   * areas lists the panel's areas, then the added bubbles.
+   */
+  async letter(id: number, texts: string[], added: AddedBubble[] = []): Promise<{ rgba: Uint8ClampedArray; areas: LetteredArea[] }> {
+    const r = await this.send({ kind: 'letter', id, texts, added })
     if (r.kind !== 'lettered') throw new Error('unexpected renderer reply')
     return { rgba: r.rgba, areas: r.areas }
   }

@@ -16,7 +16,7 @@ import (
 )
 
 // Version identifies the pixel output; bump it on any change that alters pixels.
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 // Area is one balloon: a seed point normalized to the image, the fill
 // tolerance in OKLab delta E x 100, and the text to set.
@@ -27,8 +27,9 @@ type Area struct {
 }
 
 type Spec struct {
-	SourceID string `json:"source_id"`
-	Areas    []Area `json:"areas"`
+	SourceID string  `json:"source_id"`
+	Areas    []Area  `json:"areas"`
+	Added    []Added `json:"added,omitempty"`
 }
 
 type AreaResult struct {
@@ -45,6 +46,9 @@ type AreaResult struct {
 	CapHeight float64  `json:"cap_height"`
 	Lines     []string `json:"lines"`
 	Overflow  bool     `json:"overflow"`
+	// Busy marks an added blend bubble over art too varied to match: it is
+	// painted one paper color, and a balloon would look better.
+	Busy bool `json:"busy,omitempty"`
 }
 
 type Result struct {
@@ -86,7 +90,7 @@ func Render(src image.Image, spec Spec) (*Result, error) {
 	for i, a := range spec.Areas {
 		texts[i] = a.Text
 	}
-	return p.Letter(texts)
+	return p.Compose(texts, spec.Added)
 }
 
 // Prepare clears every area of src. Area text is ignored.
@@ -121,77 +125,98 @@ func Prepare(src image.Image, spec Spec) (*Prepared, error) {
 }
 
 // Letter sets texts, one per area in order, into the cleared panel.
-func (p *Prepared) Letter(texts []string) (*Result, error) {
+func (p *Prepared) Letter(texts []string) (*Result, error) { return p.Compose(texts, nil) }
+
+// Compose sets texts, one per area in order, into the cleared panel, then
+// paints each added bubble over it in order and sets its text. Results and
+// masks list the areas first, then the added bubbles.
+func (p *Prepared) Compose(texts []string, added []Added) (*Result, error) {
 	if len(texts) != len(p.areas) {
 		return nil, fmt.Errorf("letter: %d texts for %d areas", len(texts), len(p.areas))
 	}
-	t, img, areas, seed := p.t, p.img, p.areas, p.seed
-	res := &Result{Cleared: p.cleared}
-	for i := range areas {
-		res.Masks = append(res.Masks, areas[i].mask)
+	if len(added) > MaxAdded {
+		return nil, fmt.Errorf("%w: %d added bubbles, at most %d", ErrAdded, len(added), MaxAdded)
 	}
-
-	res.Rendered = image.NewRGBA(img.Bounds())
+	w, h := p.img.Bounds().Dx(), p.img.Bounds().Dy()
+	for i, a := range added {
+		if err := validAdded(a, w, h); err != nil {
+			return nil, fmt.Errorf("added %d: %w", i, err)
+		}
+	}
+	res := &Result{Cleared: p.cleared}
+	res.Rendered = image.NewRGBA(p.img.Bounds())
 	copy(res.Rendered.Pix, res.Cleared.Pix)
 
-	// Each area takes its own size: the largest that fits, but no larger
-	// than the size at which capitals stand as tall as the original
-	// lettering (matchSlack over it), so a short line does not balloon and a
-	// small neighbour does not shrink everyone else.
-	layouts := make([]layout, len(areas))
-	for i, text := range texts {
-		if areas[i].leak {
-			continue
-		}
-		reg := newRegion(areas[i].mask)
-		l := fit(t, reg, text)
-		if match := matchSize(t, areas[i].letterH); match > 0 && !l.overflow && l.size > match {
-			if m, ok := layoutAt(t, reg, shapeWords(t, text), match); ok {
-				l = m
-			}
-		}
-		layouts[i] = l
+	for i := range p.areas {
+		res.Masks = append(res.Masks, p.areas[i].mask)
+		res.Areas = append(res.Areas, p.letterArea(res.Rendered, &p.areas[i], texts[i], mix(p.seed^uint64(i)^0x5eed))) //nolint:gosec // i is non-negative
 	}
-
-	for i := range areas {
-		c := &areas[i]
-		l := layouts[i]
-		alpha := image.NewAlpha(img.Bounds())
-		for _, ln := range l.lines {
-			x := ln.x
-			for wi, wd := range ln.words {
-				if wi > 0 {
-					x += t.shape(" ").adv * l.size / t.upem
-				}
-				k := l.size / t.upem
-				for _, g := range wd.glyphs {
-					t.drawGlyph(alpha, g.id, x+float64(g.x*k), ln.baseline-float64(g.y*k), l.size)
-				}
-				x += wd.adv * k
-			}
-		}
-		capPx := l.size * t.capH / t.upem
-		if !c.flat {
-			alpha = soften(alpha, c.noise, capPx, mix(seed^uint64(i)^0x5eed))
-		}
-		blend(res.Rendered, alpha, c.ink, c.paper)
-
-		ar := AreaResult{
-			Tolerance: c.tol,
-			Paper:     hexColor(c.paper), Ink: hexColor(c.ink), Noise: math.Round(c.noise*100) / 100,
-			Flat: c.flat, Leak: c.leak, Pixels: c.mask.Count(), Size: math.Round(l.size*100) / 100, Overflow: l.overflow,
-			CapHeight: math.Round(capPx*100) / 100,
-		}
-		for _, ln := range l.lines {
-			var ws []string
-			for _, wd := range ln.words {
-				ws = append(ws, wd.text)
-			}
-			ar.Lines = append(ar.Lines, strings.Join(ws, " "))
-		}
+	if len(added) == 0 {
+		return res, nil
+	}
+	look := p.look()
+	for i, a := range added {
+		c, busy := p.addedArea(res.Rendered, a, i, look)
+		res.Masks = append(res.Masks, c.mask)
+		ar := p.letterArea(res.Rendered, &c, a.Text, mix(p.seed^0xadd5eed^uint64(i))) //nolint:gosec // i is non-negative
+		ar.Busy = busy
 		res.Areas = append(res.Areas, ar)
 	}
 	return res, nil
+}
+
+// letterArea fits text into c and draws it onto dst. Each area takes its own
+// size: the largest that fits, but no larger than the size at which capitals
+// stand as tall as the original lettering (matchSlack over it), so a short
+// line does not balloon and a small neighbour does not shrink everyone else.
+func (p *Prepared) letterArea(dst *image.RGBA, c *cleared, text string, seed uint64) AreaResult {
+	t := p.t
+	ar := AreaResult{
+		Tolerance: c.tol,
+		Paper:     hexColor(c.paper), Ink: hexColor(c.ink), Noise: math.Round(c.noise*100) / 100,
+		Flat: c.flat, Leak: c.leak, Pixels: c.mask.Count(),
+	}
+	if c.leak {
+		return ar
+	}
+	reg := newRegion(c.mask)
+	l := fit(t, reg, text)
+	if match := matchSize(t, c.letterH); match > 0 && !l.overflow && l.size > match {
+		if m, ok := layoutAt(t, reg, shapeWords(t, text), match); ok {
+			l = m
+		}
+	}
+
+	alpha := image.NewAlpha(dst.Bounds())
+	for _, ln := range l.lines {
+		x := ln.x
+		for wi, wd := range ln.words {
+			if wi > 0 {
+				x += t.shape(" ").adv * l.size / t.upem
+			}
+			k := l.size / t.upem
+			for _, g := range wd.glyphs {
+				t.drawGlyph(alpha, g.id, x+float64(g.x*k), ln.baseline-float64(g.y*k), l.size)
+			}
+			x += wd.adv * k
+		}
+	}
+	capPx := l.size * t.capH / t.upem
+	if !c.flat {
+		alpha = soften(alpha, c.noise, capPx, seed)
+	}
+	blend(dst, alpha, c.ink, c.paper)
+
+	ar.Size, ar.Overflow = math.Round(l.size*100)/100, l.overflow
+	ar.CapHeight = math.Round(capPx*100) / 100
+	for _, ln := range l.lines {
+		var ws []string
+		for _, wd := range ln.words {
+			ws = append(ws, wd.text)
+		}
+		ar.Lines = append(ar.Lines, strings.Join(ws, " "))
+	}
+	return ar
 }
 
 // matchSlack lets new lettering run larger than the original's capitals

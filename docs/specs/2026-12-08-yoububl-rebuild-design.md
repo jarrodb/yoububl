@@ -116,6 +116,25 @@ A meme is data: the source ID, the text and style per area, and the renderer ver
 - Allowed: bold, italic, `:emoji:` shortcodes, alignment, font choice from the shortlist, fit or fixed size, undo. No lists or links.
 - The format toolbar sits above the panel. Clicking an area focuses its editor in place, as the 2011 app did with its textarea overlay.
 
+## Added bubbles
+
+Added 2026-12-10. As in the 2011 app, a meme can place its own bubbles anywhere on the panel, over original lettering, signs, or captions. They belong to the meme, not the source, so they need no source review. Remix copies them.
+
+| Field | Meaning |
+|---|---|
+| `kind` | `oval` or `box` (corners rounded at 18% of the shorter half side) |
+| `box` | x0, y0, x1, y1, normalized to the image; each side at least 4% of the image's shorter side |
+| `tail` | the tail tip, normalized, or absent; balloon style only |
+| `style` | `blend` or `balloon` |
+| `text` | the text set into it |
+
+- At most 8 per meme. They paint after the source's areas are lettered, in order, so a later bubble covers an earlier one and both cover the original.
+- Blend: the shape is painted with the paper sampled from a ring 12 to 32 px outside it (3% of the shorter side). Ring pixels within delta E 14 of the ring's median count as paper; the fill is grain from them over the local paper color, as in Clearing. When the ring's paper pixels still spread (mean delta E over 4) or are under half the ring, the art is busy: the fill is one paper color with grain, and the result flags it so the builder suggests a balloon.
+- Balloon: the panel's balloon paper and grain (the clean paper of every cleared area), inside an outline in the panel's ink. The outline's width is the panel's own: the median run of dark pixels outward from the edges of its cleared balloons, 1.5 to 8 px, or 0.4% of the shorter side when the panel has none. The tail is a triangle from a base on the body, 22% of the shorter radius wide, to the tip.
+- Shape edges are antialiased by 4 x 4 supersampling. Only square roots are used for geometry, so pixels match on every target.
+- Text fits the body inside the outline, with the panel's lettering size cap, ink, and grain.
+- Meme content version 2 carries `added`; version 1 has none.
+
 ## Sources and rights
 
 - Upload fields: source (publication or strip), circa year, artist or copyright holder, rights (`public_domain`, `creative_commons`, `own_work`, `fair_use`), optional source link, and a confirmation that the uploader may share it.
@@ -302,14 +321,14 @@ Same shape as pryr and mdm (`~/.local/dev/mdm`, AGENTS.md "Hard rules"):
 0. Prototype (done).
 1. Scaffold (done).
 2. Seed library, read-only builder, Funnies with examples (done, 2026-12-09).
-3. Sharing, in order:
+3. Added bubbles (renderer 0.5.0, builder tools), then sharing, in order:
    - A. Sign-in: Auth0 mock in Tilt, token verification, `users`, handles, `/api/v1/me`, the account menu.
    - B. Save and share: `featured_at` and the Funnies filter, the system user, `POST /api/v1/memes` with validation and server render, `/m/{id}` with preview tags, share sheet, Remix from a link, My memes with Delete, Report with auto-hide, account deletion.
    - C. Boards: create, invite link, join, save to board, remix, leave, remove member, delete board, signed image URLs.
    - D. Funnies lane: submit, word filter, likes, Top.
    - E. Moderation: `/mod` queue for submissions, reports, and appeals; actions and their log; suspend; notifications; cache purge.
 4. Uploads: presigned upload and limits, the jobs table and `work`, areas and clearing, the upload screen, source review, CSAM scan, notifications.
-5. Editor: Lexical per bubble, keep-original toggle, add and remove bubbles, the font shortlist, typeface matching.
+5. Editor: Lexical per bubble, keep-original toggle, the font shortlist, typeface matching.
 6. Production: `infra/aws`, `infra/auth0`, the wrapper repo, legal pages, first release.
 7. Docs: README, AGENTS.md, DESIGN.md.
 
@@ -353,3 +372,4 @@ Every phase ships with its unit and integration tests (testcontainers for Postgr
 =======
 - A meme's lane (Link or one board) is fixed at save. Funnies shows only featured memes. A to E ship as one release.
 >>>>>>> claude+codex
+- Added bubbles before sharing (2026-12-10): balloon, box, and cover shapes placed anywhere, filled from the surrounding paper or the panel's balloon look, deterministically (renderer 0.5.0).
