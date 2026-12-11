@@ -19,7 +19,7 @@ export function Make() {
         {state.status === 'ready' && <p className="page-note">Pick a panel, then type into its bubbles.</p>}
       </div>
 
-      {state.status === 'loading' && <p className="status">Loading panels…</p>}
+      {state.status === 'loading' && <p className="status status-fill">Loading panels…</p>}
 
       {state.status === 'error' && (
         <EmptyState title="Panels did not load">The server did not answer. Reload to try again.</EmptyState>

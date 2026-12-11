@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/jarrodb/yoububl/api/internal/apispec"
 	"github.com/jarrodb/yoububl/api/internal/build"
 	"github.com/jarrodb/yoububl/api/internal/problem"
@@ -23,6 +25,13 @@ type handlers struct {
 	objects ObjectStore
 	users   UserStore
 	wasmDir string
+
+	saves    *saveLimits
+	prepared *preparedCache
+	// widths makes each JPEG width of a meme once at a time; resizes holds
+	// a token for each resize running in this process.
+	widths  singleflight.Group
+	resizes chan struct{}
 }
 
 // Version is the running build.

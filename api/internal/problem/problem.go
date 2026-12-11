@@ -27,6 +27,12 @@ type Problem struct {
 	Instance string       `json:"instance,omitempty" description:"urn:request:<id>, the request's id; quote it when reporting a problem."`
 	Code     string       `json:"code,omitempty" description:"Names the problem; branch on it, not on status or title."`
 	Errors   []FieldError `json:"errors,omitempty"`
+	// Area is set with text_overflow: the 0-based index of the bubble whose
+	// text does not fit, source areas first and then added bubbles.
+	Area *int `json:"area,omitempty" description:"With text_overflow: the 0-based index of the bubble whose text does not fit, over the panel's balloons first and then the added bubbles."`
+
+	// Header is sent with the response (Retry-After); not part of the body.
+	Header http.Header `json:"-"`
 }
 
 // Error lets a Problem travel as an error until it is written.
@@ -75,6 +81,16 @@ func Forbidden(code, detail string) *Problem {
 	return New(http.StatusForbidden, code, "Forbidden", detail)
 }
 
+// Unprocessable is the 422 for a body that decodes but breaks a rule.
+func Unprocessable(code, detail string) *Problem {
+	return New(http.StatusUnprocessableEntity, code, "Unprocessable Content", detail)
+}
+
+// TooManyRequests is the 429 for a caller over a limit.
+func TooManyRequests(code, detail string) *Problem {
+	return New(http.StatusTooManyRequests, code, "Too Many Requests", detail)
+}
+
 // Conflict is the 409 for a request the current state refuses.
 func Conflict(code, detail string) *Problem {
 	return New(http.StatusConflict, code, "Conflict", detail)
@@ -93,6 +109,24 @@ func MethodNotAllowed() *Problem {
 // Unavailable is the 503 for a dependency the request needs being down.
 func Unavailable(code, detail string) *Problem {
 	return New(http.StatusServiceUnavailable, code, "Service Unavailable", detail)
+}
+
+// WithHeader returns a copy of p that sends the header with the response.
+func (p *Problem) WithHeader(key, value string) *Problem {
+	q := *p
+	q.Header = p.Header.Clone()
+	if q.Header == nil {
+		q.Header = http.Header{}
+	}
+	q.Header.Set(key, value)
+	return &q
+}
+
+// WithArea returns a copy of p with Area set.
+func (p *Problem) WithArea(i int) *Problem {
+	q := *p
+	q.Area = &i
+	return &q
 }
 
 // Internal is the 500 for unexpected failures. Detail stays generic.
@@ -116,6 +150,9 @@ const BearerChallenge = `Bearer realm="yoububl"` //nolint:gosec // an RFC 6750 h
 func Write(w http.ResponseWriter, p *Problem) {
 	if p.Status == http.StatusUnauthorized && w.Header().Get("WWW-Authenticate") == "" {
 		w.Header().Set("WWW-Authenticate", BearerChallenge)
+	}
+	for k, v := range p.Header {
+		w.Header()[k] = v
 	}
 	w.Header().Set("Content-Type", ContentType)
 	w.WriteHeader(p.Status)

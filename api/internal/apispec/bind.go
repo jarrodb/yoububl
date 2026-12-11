@@ -47,6 +47,13 @@ type Blob struct {
 	Body         io.ReadCloser
 }
 
+// StatusProvider is implemented by a result that picks its own success status:
+// an operation that answers 201 for a new thing and 200 for one it already
+// had. A zero status keeps the one the operation was bound with.
+type StatusProvider interface {
+	ResponseStatus() int
+}
+
 // Get binds an operation with no parameters. The handler's result R is the
 // success body, documented from its type.
 func Get[R any](op Op, status int, h func(ctx context.Context) (R, error)) Op {
@@ -57,6 +64,11 @@ func Get[R any](op Op, status int, h func(ctx context.Context) (R, error)) Op {
 // body is a BindError.
 func Body[B, R any](op Op, status int, h func(ctx context.Context, b B) (R, error)) Op {
 	return bind(op, status, func(ctx context.Context, _ None, _ None, b B) (R, error) { return h(ctx, b) })
+}
+
+// PathBody binds path parameters P and a JSON request body B.
+func PathBody[P, B, R any](op Op, status int, h func(ctx context.Context, p P, b B) (R, error)) Op {
+	return bind(op, status, func(ctx context.Context, p P, _ None, b B) (R, error) { return h(ctx, p, b) })
 }
 
 // Query binds query parameters Q (fields tagged query:"name").
@@ -127,13 +139,17 @@ func bind[P, Q, B, R any](op Op, status int, h func(context.Context, P, Q, B) (R
 		if err != nil {
 			return nil, err
 		}
+		st := status
+		if s, ok := any(out).(StatusProvider); ok && s.ResponseStatus() != 0 {
+			st = s.ResponseStatus()
+		}
 		if noContent {
-			return &Result{Status: status}, nil
+			return &Result{Status: st}, nil
 		}
 		if b, ok := any(out).(Blob); ok {
-			return &Result{Status: status, Blob: &b}, nil
+			return &Result{Status: st, Blob: &b}, nil
 		}
-		return &Result{Status: status, Body: out}, nil
+		return &Result{Status: st, Body: out}, nil
 	}
 	return op
 }

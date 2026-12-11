@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 
@@ -32,7 +33,7 @@ func newServe() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := cfg.Auth.Require(); err != nil {
+			if err := errors.Join(cfg.Auth.Require(), cfg.Share.Require()); err != nil {
 				return err
 			}
 			pool, err := db.New(ctx, cfg.DatabaseURL)
@@ -58,6 +59,8 @@ func newServe() *cobra.Command {
 				Users:     users.New(pool.Pool),
 				Validator: auth.NewTokenValidator(cfg.Auth.Issuer, cfg.Auth.Audience, keys),
 				WasmDir:   cfg.WasmDir,
+				WebOrigin: cfg.Share.WebOrigin,
+				PublicURL: cfg.Share.PublicURL,
 			})
 			if err != nil {
 				return err

@@ -44,13 +44,14 @@ describe('AccountMenu', () => {
     expect(screen.getByRole('button', { name: 'Account' })).toBeInTheDocument()
   })
 
-  it('opens on click with Account and Sign out', async () => {
+  it('opens on click with Account, My memes and Sign out', async () => {
     renderMenu()
     await userEvent.click(trigger())
     expect(trigger()).toHaveAttribute('aria-expanded', 'true')
     const menu = screen.getByRole('menu')
     expect(trigger()).toHaveAttribute('aria-controls', menu.id)
     expect(screen.getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/account')
+    expect(screen.getByRole('menuitem', { name: 'My memes' })).toHaveAttribute('href', '/account/memes')
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument()
   })
 
@@ -70,6 +71,8 @@ describe('AccountMenu', () => {
     trigger().focus()
     await userEvent.keyboard('{Enter}')
     expect(screen.getByRole('menuitem', { name: 'Account' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'My memes' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')

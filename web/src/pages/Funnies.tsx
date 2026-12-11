@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { pageLoadSeed, reseed, useMemes } from '../api/memes'
+import { COLUMN_SIZES, imageFallback, imageSrcSet, memePath } from '../api/saved'
 import type { MemeOrder } from '../api/memes'
 import { creditLine, useSources } from '../api/sources'
 import { EmptyState } from '../shell/EmptyState'
@@ -118,7 +119,7 @@ function MemeList({ order, seed }: { order: MemeOrder; seed: number }) {
 
   return (
     <>
-      {state.status === 'loading' && <p className="status">Loading…</p>}
+      {state.status === 'loading' && <p className="status status-fill">Loading…</p>}
 
       {state.status === 'error' && (
         <EmptyState title="Funnies did not load">The server did not answer. Reload to try again.</EmptyState>
@@ -129,9 +130,22 @@ function MemeList({ order, seed }: { order: MemeOrder; seed: number }) {
 
       {state.items.length > 0 && (
         <ol className="feed">
-          {state.items.map((m) => (
+          {state.items.map((m, i) => (
             <li key={m.id} className="feed-item">
-              <img className="feed-image" src={m.image} alt="" width={m.width} height={m.height} loading="lazy" decoding="async" />
+              <Link to={memePath(m.id)} className="feed-panel" aria-label={`Open meme from ${m.source.title}`}>
+                <img
+                  className="feed-image"
+                  src={imageFallback(m.image)}
+                  srcSet={imageSrcSet(m.image, m.width)}
+                  sizes={COLUMN_SIZES}
+                  alt=""
+                  width={m.width}
+                  height={m.height}
+                  loading={i === 0 ? 'eager' : 'lazy'}
+                  fetchPriority={i === 0 ? 'high' : undefined}
+                  decoding="async"
+                />
+              </Link>
               <div className="feed-meta">
                 <span className="feed-credit">{creditLine(m.source)}</span>
                 <Link to={`/make/${m.source.id}`} className="button">

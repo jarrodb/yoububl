@@ -46,6 +46,16 @@ type Deps struct {
 	Validator auth.Validator
 	// WasmDir holds render.wasm and wasm_exec.js; empty serves neither.
 	WasmDir string
+	// WebOrigin is where the share page (/m/{id}) fetches the web app's
+	// index.html from; PublicURL is the site's public origin, the base of
+	// the Open Graph URLs. Both empty serve no share page.
+	WebOrigin string
+	PublicURL string
+	// HTTPClient fetches index.html; nil uses a client with a short timeout.
+	HTTPClient *http.Client
+	// RenderBudget is how many saves may render at once in this process;
+	// zero is DefaultRenderBudget.
+	RenderBudget int
 }
 
 // New builds the handler: every operation of the spec behind the request id,
@@ -63,7 +73,10 @@ func New(d Deps) (http.Handler, error) {
 		problem.Write(w, problem.MethodNotAllowed().WithInstance(instance(r.Context())))
 	})
 
-	h := &handlers{log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir}
+	h := &handlers{
+		log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir,
+		saves: newSaveLimits(d.RenderBudget), prepared: newPreparedCache(), resizes: make(chan struct{}, resizeBudget),
+	}
 	opts := apispec.MountOptions{WriteError: writeError(d.Log)}
 
 	// The API reads the bearer token; the probes do not. A request without
@@ -86,6 +99,14 @@ func New(d Deps) (http.Handler, error) {
 	})
 	if mountErr != nil {
 		return nil, mountErr
+	}
+	if d.WebOrigin != "" {
+		if d.PublicURL == "" || d.Memes == nil {
+			return nil, errors.New("server: WebOrigin goes with PublicURL and Memes")
+		}
+		sp := newSharePage(d, h.memes)
+		r.Get(sharePath, sp.serve)
+		r.Head(sharePath, sp.serve)
 	}
 	return r, nil
 }

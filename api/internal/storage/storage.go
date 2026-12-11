@@ -98,3 +98,31 @@ func (s *Store) Get(ctx context.Context, key string) (*Object, error) {
 		ETag:        aws.ToString(out.ETag),
 	}, nil
 }
+
+// deleteBatch is the most keys S3 deletes in one request.
+const deleteBatch = 1000
+
+// Delete removes the objects at keys. A key the bucket does not hold is not
+// an error.
+func (s *Store) Delete(ctx context.Context, keys ...string) error {
+	for len(keys) > 0 {
+		n := min(len(keys), deleteBatch)
+		ids := make([]types.ObjectIdentifier, n)
+		for i, k := range keys[:n] {
+			ids[i] = types.ObjectIdentifier{Key: aws.String(k)}
+		}
+		out, err := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			Bucket: &s.bucket,
+			Delete: &types.Delete{Objects: ids, Quiet: aws.Bool(true)},
+		})
+		if err != nil {
+			return fmt.Errorf("storage: delete %d objects: %w", n, err)
+		}
+		if len(out.Errors) > 0 {
+			e := out.Errors[0]
+			return fmt.Errorf("storage: delete %s: %s: %s", aws.ToString(e.Key), aws.ToString(e.Code), aws.ToString(e.Message))
+		}
+		keys = keys[n:]
+	}
+	return nil
+}

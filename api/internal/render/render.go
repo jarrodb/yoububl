@@ -134,14 +134,9 @@ func (p *Prepared) Compose(texts []string, added []Added) (*Result, error) {
 	if len(texts) != len(p.areas) {
 		return nil, fmt.Errorf("letter: %d texts for %d areas", len(texts), len(p.areas))
 	}
-	if len(added) > MaxAdded {
-		return nil, fmt.Errorf("%w: %d added bubbles, at most %d", ErrAdded, len(added), MaxAdded)
-	}
 	w, h := p.img.Bounds().Dx(), p.img.Bounds().Dy()
-	for i, a := range added {
-		if err := validAdded(a, w, h); err != nil {
-			return nil, fmt.Errorf("added %d: %w", i, err)
-		}
+	if err := ValidateAdded(added, w, h); err != nil {
+		return nil, err
 	}
 	res := &Result{Cleared: p.cleared}
 	res.Rendered = image.NewRGBA(p.img.Bounds())

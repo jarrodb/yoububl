@@ -166,3 +166,70 @@ func TestYAMLBodyAndBearer(t *testing.T) {
 	assert.Contains(t, got, "requestBody:")
 	assert.Contains(t, got, "required: true", "a body is required")
 }
+
+type maybeNew struct {
+	Name  string `json:"name" required:"true"`
+	again bool
+}
+
+func (m maybeNew) ResponseStatus() int {
+	if m.again {
+		return http.StatusOK
+	}
+	return 0
+}
+
+type itemPath struct {
+	ID string `path:"id"`
+}
+
+func TestStatusProviderAndPathBody(t *testing.T) {
+	t.Parallel()
+
+	r := chi.NewRouter()
+	require.NoError(t, apispec.Mount(r, apispec.Spec{Ops: []apispec.Op{
+		apispec.PathBody(apispec.Op{ID: "put", Method: http.MethodPost, Path: "/items/{id}", Summary: "P"},
+			http.StatusCreated, func(_ context.Context, p itemPath, b greeting) (maybeNew, error) {
+				return maybeNew{Name: p.ID + ":" + b.Name, again: b.Name == "again"}, nil
+			}),
+	}}, apispec.MountOptions{}))
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "the operation's status", body: `{"name":"x"}`, wantStatus: http.StatusCreated, wantBody: `{"name":"7:x"}` + "\n"},
+		{name: "the result's own status", body: `{"name":"again"}`, wantStatus: http.StatusOK, wantBody: `{"name":"7:again"}` + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/items/7", strings.NewReader(tt.body)))
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantBody, rec.Body.String())
+		})
+	}
+}
+
+func TestOperationCacheControlOnSuccessAndError(t *testing.T) {
+	t.Parallel()
+
+	r := chi.NewRouter()
+	require.NoError(t, apispec.Mount(r, apispec.Spec{Ops: []apispec.Op{
+		apispec.Get(apispec.Op{ID: "ok", Method: http.MethodGet, Path: "/ok", Summary: "O", CacheControl: "no-store"},
+			http.StatusOK, func(context.Context) (pong, error) { return pong{}, nil }),
+		apispec.Get(apispec.Op{ID: "bad", Method: http.MethodGet, Path: "/bad", Summary: "B", CacheControl: "no-store"},
+			http.StatusOK, func(context.Context) (pong, error) { return pong{}, errors.New("nope") }),
+		apispec.Get(apispec.Op{ID: "plain", Method: http.MethodGet, Path: "/plain", Summary: "P"},
+			http.StatusOK, func(context.Context) (pong, error) { return pong{}, nil }),
+	}}, apispec.MountOptions{WriteError: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusTeapot) }}))
+
+	for path, want := range map[string]string{"/ok": "no-store", "/bad": "no-store", "/plain": ""} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, http.NoBody))
+		assert.Equal(t, want, rec.Header().Get("Cache-Control"), path)
+	}
+}

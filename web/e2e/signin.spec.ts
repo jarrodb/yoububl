@@ -1,52 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
-
-// Sign-in against the Auth0 mock at auth.yoububl.test: passwordless email, code
-// 123456. The mock makes an account for any email, so each run uses new ones
-// and finds an account with no handle. Every account made here is deleted by
-// the end of the run.
-
-const AUTH_HOST = /^https:\/\/auth\.yoububl\.test\//
-
-function unique(label: string, testInfo: { project: { name: string } }): string {
-  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
-  return `${label}${testInfo.project.name.slice(0, 1)}${stamp}`
-}
-
-async function signInAs(page: Page, email: string) {
-  await page.waitForURL(AUTH_HOST)
-  await page.locator('#identifier').fill(email)
-  await page.locator('#submit-btn').click()
-  await expect(page.locator('#code')).toBeVisible()
-  await page.locator('#submit-btn').click()
-  await page.waitForURL((url) => url.hostname === 'yoububl.test')
-}
-
-async function pickHandle(page: Page, handle: string) {
-  await expect(page.getByRole('heading', { level: 1, name: 'Pick a handle' })).toBeVisible()
-  await page.getByLabel('Handle').fill(handle)
-  await page.getByRole('button', { name: 'Continue' }).click()
-}
-
-const accountButton = (page: Page, name: string | RegExp) => page.getByRole('banner').getByRole('button', { name })
-
-async function signOut(page: Page, handle: string) {
-  await accountButton(page, handle).click()
-  await page.getByRole('menuitem', { name: 'Sign out' }).click()
-  await expect(page.getByRole('banner').getByRole('button', { name: 'Sign in' })).toBeVisible()
-  await expect(page).toHaveURL(/^https:\/\/yoububl\.test\/?$/)
-}
-
-async function deleteAccount(page: Page, handle: string) {
-  await page.goto('/account')
-  await page.getByRole('button', { name: 'Delete account' }).click()
-  const confirm = page.getByRole('button', { name: 'Delete account' })
-  await expect(confirm).toBeDisabled()
-  await page.getByLabel(/to confirm/).fill(handle)
-  await expect(confirm).toBeEnabled()
-  await confirm.click()
-  await expect(page.getByRole('banner').getByRole('button', { name: 'Sign in' })).toBeVisible()
-}
+import { AUTH_HOST, accountButton, deleteAccount, pickHandle, signInAs, signOut, unique } from './auth'
 
 test.describe.configure({ mode: 'serial' })
 

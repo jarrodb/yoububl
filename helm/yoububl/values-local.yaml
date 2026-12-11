@@ -12,6 +12,8 @@ api:
     auth:
       issuer: "https://auth.yoububl.test/"
       audience: "https://yoububl.test/api"
+    share:
+      publicUrl: "https://yoububl.test"
   resources: null
   tmpSizeLimit: 512Mi
 

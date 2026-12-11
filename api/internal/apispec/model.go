@@ -30,6 +30,9 @@ type Op struct {
 	Responses []Response
 	// BlobType is the media type of a Blob result, for the document.
 	BlobType string
+	// CacheControl is sent on every response of the operation, errors
+	// included. For an operation whose answer depends on who asks.
+	CacheControl string
 	// Bearer documents that the operation takes the bearer token. It does
 	// not enforce it: the handler demands the user (auth.RequireUser).
 	Bearer bool

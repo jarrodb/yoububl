@@ -93,8 +93,18 @@ func (h *handlers) deleteMe(ctx context.Context) (apispec.NoContent, error) {
 	if err != nil {
 		return apispec.NoContent{}, err
 	}
-	if err := h.users.Delete(ctx, p.UserID); err != nil && !errors.Is(err, users.ErrNotFound) {
+	// The memes' repo deletes the user with them, so the keys of their
+	// images are those of every save that committed before the delete.
+	var keys []string
+	if h.memes != nil {
+		if keys, err = h.memes.DeleteAccount(ctx, p.UserID); err != nil {
+			return apispec.NoContent{}, err
+		}
+	} else if err = h.users.Delete(ctx, p.UserID); err != nil && !errors.Is(err, users.ErrNotFound) {
 		return apispec.NoContent{}, err
+	}
+	if len(keys) > 0 {
+		h.deleteImages(ctx, keys...)
 	}
 	h.log.InfoContext(ctx, "account deleted", "user_id", p.UserID.String())
 	return apispec.NoContent{}, nil

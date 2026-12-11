@@ -40,6 +40,8 @@ func TestLoad(t *testing.T) {
 				"YOUBUBL_AUTH_AUDIENCE": "https://yoububl.test/api",
 				"YOUBUBL_S3_BUCKET":     "images",
 				"YOUBUBL_S3_ENDPOINT":   "http://moto:5000",
+				"YOUBUBL_WEB_ORIGIN":    "http://web:8080/",
+				"YOUBUBL_PUBLIC_URL":    "https://yoububl.test",
 			},
 			want: config.Config{
 				DatabaseURL: "postgres://u@db/y",
@@ -47,6 +49,7 @@ func TestLoad(t *testing.T) {
 				LogLevel:    "debug",
 				Auth:        config.Auth{Issuer: "https://auth.yoububl.test/", Audience: "https://yoububl.test/api"},
 				S3:          config.S3{Bucket: "images", Endpoint: "http://moto:5000"},
+				Share:       config.Share{WebOrigin: "http://web:8080", PublicURL: "https://yoububl.test"},
 			},
 		},
 		{
@@ -72,12 +75,16 @@ func TestLoad(t *testing.T) {
 				"YOUBUBL_LOG_LEVEL":   "loud",
 				"YOUBUBL_AUTH_ISSUER": "auth.yoububl.test",
 				"YOUBUBL_S3_ENDPOINT": "ftp://moto",
+				"YOUBUBL_WEB_ORIGIN":  "web",
+				"YOUBUBL_PUBLIC_URL":  "yoububl.test",
 			},
 			wantErr: []string{
 				"YOUBUBL_DATABASE_URL is required",
 				"YOUBUBL_LOG_LEVEL",
 				"YOUBUBL_AUTH_ISSUER: must be an absolute http or https URL",
 				"YOUBUBL_S3_ENDPOINT: must be an absolute http or https URL",
+				"YOUBUBL_WEB_ORIGIN: must be an absolute http or https URL",
+				"YOUBUBL_PUBLIC_URL: must be an absolute http or https URL",
 			},
 		},
 	}
@@ -123,4 +130,14 @@ func TestAuthRequire(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestShareRequire(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, config.Share{WebOrigin: "http://web:8080", PublicURL: "https://yoububl.test"}.Require())
+	err := config.Share{}.Require()
+	assert.ErrorContains(t, err, "YOUBUBL_WEB_ORIGIN is required")
+	assert.ErrorContains(t, err, "YOUBUBL_PUBLIC_URL is required")
+	assert.ErrorContains(t, config.Share{WebOrigin: "http://web:8080"}.Require(), "YOUBUBL_PUBLIC_URL is required")
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -38,9 +39,12 @@ type SourceStore interface {
 	Keys(ctx context.Context, shortID string) (sources.Keys, error)
 }
 
-// ObjectStore opens objects in the image bucket. *storage.Store satisfies it.
+// ObjectStore reads and writes objects in the image bucket. *storage.Store
+// satisfies it.
 type ObjectStore interface {
 	Get(ctx context.Context, key string) (*storage.Object, error)
+	Put(ctx context.Context, key, contentType string, body io.Reader, size int64) error
+	Delete(ctx context.Context, keys ...string) error
 }
 
 // SourceList is one page of approved sources, newest first.

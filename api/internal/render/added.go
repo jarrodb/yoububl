@@ -63,6 +63,22 @@ const (
 // ErrAdded is an added bubble the renderer refuses.
 var ErrAdded = errors.New("bad added bubble")
 
+// ValidateAdded reports why Compose would refuse added over an image of w by
+// h pixels: more than MaxAdded bubbles, or one with an unknown kind or style,
+// a box or tail outside the image, or a box that is too small. The error
+// wraps ErrAdded.
+func ValidateAdded(added []Added, w, h int) error {
+	if len(added) > MaxAdded {
+		return fmt.Errorf("%w: %d added bubbles, at most %d", ErrAdded, len(added), MaxAdded)
+	}
+	for i, a := range added {
+		if err := validAdded(a, w, h); err != nil {
+			return fmt.Errorf("added %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
 func validAdded(a Added, w, h int) error {
 	switch a.Kind {
 	case KindOval, KindBox:

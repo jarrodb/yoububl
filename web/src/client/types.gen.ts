@@ -4,6 +4,28 @@ export type ClientOptions = {
     baseUrl: 'https://yoububl.com' | (string & {});
 };
 
+export type AddedBubble = {
+    /**
+     * x0, y0, x1, y1, each from 0 to 1 across the panel.
+     */
+    box: [
+        number,
+        number,
+        number,
+        number
+    ] | null;
+    kind: 'oval' | 'box';
+    style: 'blend' | 'balloon';
+    /**
+     * The tail tip, x then y from 0 to 1; drawn for the balloon style only.
+     */
+    tail?: [
+        number,
+        number
+    ];
+    text: string;
+};
+
 export type AreaView = {
     id: string;
     kind: 'speech' | 'thought' | 'caption' | 'free';
@@ -22,6 +44,22 @@ export type AreaView = {
      * Fill tolerance, OKLab delta E x 100.
      */
     tolerance: number;
+};
+
+export type CreateMemeRequest = {
+    content: MemeContent;
+    /**
+     * Made by the client for each draft; saving it again returns the meme it made the first time.
+     */
+    idempotency_key: string;
+    /**
+     * The meme this one remixes, which the caller may view.
+     */
+    parent_id?: string;
+    /**
+     * The panel's short ID.
+     */
+    source_id: string;
 };
 
 export type FieldError = {
@@ -50,6 +88,79 @@ export type Me = {
     status: 'active' | 'suspended';
 };
 
+export type MemeAreaText = {
+    area_id: string;
+    text: string;
+};
+
+export type MemeAuthor = {
+    /**
+     * Null until the author chooses one.
+     */
+    handle: null | string;
+};
+
+export type MemeContent = {
+    added: Array<AddedBubble> | null;
+    /**
+     * Exactly the panel's balloons, each once.
+     */
+    areas: Array<MemeAreaText> | null;
+    /**
+     * 2 adds added; 1 has none.
+     */
+    version: 1 | 2;
+};
+
+export type MemeDetail = {
+    author: MemeAuthor;
+    /**
+     * Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn.
+     */
+    available: boolean;
+    content: MemeContent;
+    created_at: string;
+    /**
+     * The meme is in Funnies.
+     */
+    featured: boolean;
+    height: number;
+    /**
+     * Why the meme is hidden or removed; set only when mine is true.
+     */
+    hidden_reason: null | string;
+    /**
+     * Short public ID; the meme's page is /m/{id}.
+     */
+    id: string;
+    /**
+     * Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
+     */
+    image: string;
+    /**
+     * The caller made it.
+     */
+    mine: boolean;
+    /**
+     * The meme this one remixes; null for none, or when that meme is no longer published.
+     */
+    parent_id: null | string;
+    source: MemeSourceRef;
+    /**
+     * Hidden and removed memes answer 404 to everyone but their author.
+     */
+    status: 'published' | 'hidden' | 'removed';
+    width: number;
+};
+
+export type MemeDetailList = {
+    items: Array<MemeDetail> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
 export type MemeList = {
     items: Array<MemeView> | null;
     /**
@@ -76,7 +187,7 @@ export type MemeView = {
      */
     id: string;
     /**
-     * Path of the rendered PNG.
+     * Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
      */
     image: string;
     source: MemeSourceRef;
@@ -87,6 +198,10 @@ export type MemeView = {
  * RFC 9457 problem detail.
  */
 export type Problem = {
+    /**
+     * With text_overflow: the 0-based index of the bubble whose text does not fit, over the panel's balloons first and then the added bubbles.
+     */
+    area?: number;
     /**
      * Names the problem; branch on it, not on status or title.
      */
@@ -100,6 +215,14 @@ export type Problem = {
     status: number;
     title: string;
     type: string;
+};
+
+export type ReportRequest = {
+    /**
+     * Required for reason other.
+     */
+    note?: string;
+    reason: 'hateful' | 'sexual' | 'harassment' | 'spam' | 'other';
 };
 
 export type SetHandleRequest = {
@@ -255,6 +378,44 @@ export type SetMyHandleResponses = {
 
 export type SetMyHandleResponse = SetMyHandleResponses[keyof SetMyHandleResponses];
 
+export type ListMyMemesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/me/memes';
+};
+
+export type ListMyMemesErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+};
+
+export type ListMyMemesError = ListMyMemesErrors[keyof ListMyMemesErrors];
+
+export type ListMyMemesResponses = {
+    /**
+     * One page of memes.
+     */
+    200: MemeDetailList;
+};
+
+export type ListMyMemesResponse = ListMyMemesResponses[keyof ListMyMemesResponses];
+
 export type ListMemesData = {
     body?: never;
     path?: never;
@@ -297,6 +458,97 @@ export type ListMemesResponses = {
 
 export type ListMemesResponse = ListMemesResponses[keyof ListMemesResponses];
 
+export type CreateMemeData = {
+    body: CreateMemeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/memes';
+};
+
+export type CreateMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The account is suspended (suspended).
+     */
+    403: Problem;
+    /**
+     * No such panel, or it is not public (not_found).
+     */
+    404: Problem;
+    /**
+     * The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit (the panel's balloons first, then the added bubbles).
+     */
+    422: Problem;
+    /**
+     * The caller is over the quota (save_quota) or has a save running (save_in_flight).
+     */
+    429: Problem;
+    /**
+     * The server is lettering other memes (busy); the Retry-After header says when to try again.
+     */
+    503: Problem;
+};
+
+export type CreateMemeError = CreateMemeErrors[keyof CreateMemeErrors];
+
+export type CreateMemeResponses = {
+    /**
+     * The idempotency key was used before: the meme it made.
+     */
+    200: MemeDetail;
+    /**
+     * The meme was saved.
+     */
+    201: MemeDetail;
+};
+
+export type CreateMemeResponse = CreateMemeResponses[keyof CreateMemeResponses];
+
+export type DeleteMemeData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/memes/{id}';
+};
+
+export type DeleteMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+};
+
+export type DeleteMemeError = DeleteMemeErrors[keyof DeleteMemeErrors];
+
+export type DeleteMemeResponses = {
+    /**
+     * The meme is gone.
+     */
+    204: void;
+};
+
+export type DeleteMemeResponse = DeleteMemeResponses[keyof DeleteMemeResponses];
+
 export type GetMemeData = {
     body?: never;
     path: {
@@ -326,7 +578,7 @@ export type GetMemeResponses = {
     /**
      * The meme.
      */
-    200: MemeView;
+    200: MemeDetail;
 };
 
 export type GetMemeResponse = GetMemeResponses[keyof GetMemeResponses];
@@ -341,9 +593,13 @@ export type GetMemeImageData = {
     };
     query?: {
         /**
-         * Content version from the image or thumb URL; changes when the image does.
+         * Content version from the image URL; a version that is not the current one answers 404.
          */
         v?: null | string;
+        /**
+         * 480, 960 or 1200: a JPEG scaled to this width, never upscaled. Without it the PNG.
+         */
+        w?: null | number;
     };
     url: '/api/v1/memes/{id}/image';
 };
@@ -363,12 +619,62 @@ export type GetMemeImageError = GetMemeImageErrors[keyof GetMemeImageErrors];
 
 export type GetMemeImageResponses = {
     /**
-     * The image.
+     * The PNG, or the JPEG when w is set.
      */
     200: Blob | File;
 };
 
 export type GetMemeImageResponse = GetMemeImageResponses[keyof GetMemeImageResponses];
+
+export type ReportMemeData = {
+    body: ReportRequest;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/memes/{id}/reports';
+};
+
+export type ReportMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The account is suspended (suspended) or under 24 hours old (account_too_new).
+     */
+    403: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+    /**
+     * The caller reported this meme before (already_reported).
+     */
+    409: Problem;
+    /**
+     * The meme is the caller's own (own_meme), or a note is missing for other (note_required) or over 500 characters (note_too_long).
+     */
+    422: Problem;
+};
+
+export type ReportMemeError = ReportMemeErrors[keyof ReportMemeErrors];
+
+export type ReportMemeResponses = {
+    /**
+     * The report was recorded.
+     */
+    204: void;
+};
+
+export type ReportMemeResponse = ReportMemeResponses[keyof ReportMemeResponses];
 
 export type GetRendererData = {
     body?: never;

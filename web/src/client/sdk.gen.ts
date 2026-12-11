@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteMeData, DeleteMeErrors, DeleteMeResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses } from './types.gen';
+import type { CreateMemeData, CreateMemeErrors, CreateMemeResponses, DeleteMeData, DeleteMeErrors, DeleteMemeData, DeleteMemeErrors, DeleteMemeResponses, DeleteMeResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListMyMemesData, ListMyMemesErrors, ListMyMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, ReportMemeData, ReportMemeErrors, ReportMemeResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -21,7 +21,7 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 /**
  * Delete the account
  *
- * Deletes the caller's account and their memes. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.
+ * Deletes the caller's account, their memes with the stored images, and their reports. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.
  */
 export const deleteMe = <ThrowOnError extends boolean = false>(options?: Options<DeleteMeData, ThrowOnError>): RequestResult<DeleteMeResponses, DeleteMeErrors, ThrowOnError> => (options?.client ?? client).delete<DeleteMeResponses, DeleteMeErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -56,25 +56,81 @@ export const setMyHandle = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
- * List memes
+ * The caller's memes
  *
- * Published memes newest first (Funnies New), in cursor pages.
+ * Every meme the caller saved, newest first, in every status, in cursor pages.
+ */
+export const listMyMemes = <ThrowOnError extends boolean = false>(options?: Options<ListMyMemesData, ThrowOnError>): RequestResult<ListMyMemesResponses, ListMyMemesErrors, ThrowOnError> => (options?.client ?? client).get<ListMyMemesResponses, ListMyMemesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/me/memes',
+    ...options
+});
+
+/**
+ * List Funnies
+ *
+ * The featured memes, newest featured first or shuffled (order=mix), in cursor pages. A meme only its link shows is not listed.
  */
 export const listMemes = <ThrowOnError extends boolean = false>(options?: Options<ListMemesData, ThrowOnError>): RequestResult<ListMemesResponses, ListMemesErrors, ThrowOnError> => (options?.client ?? client).get<ListMemesResponses, ListMemesErrors, ThrowOnError>({ url: '/api/v1/memes', ...options });
 
 /**
+ * Save a meme
+ *
+ * Renders the meme on the server and stores it under a link anyone can open. Saving a draft again with the same idempotency_key returns the meme the first save made. A caller may save 200 memes per rolling 24 hours, one at a time. Checks run in order: panel, version, balloons, text length, added bubbles, empty, parent, quota, then the render.
+ */
+export const createMeme = <ThrowOnError extends boolean = false>(options: Options<CreateMemeData, ThrowOnError>): RequestResult<CreateMemeResponses, CreateMemeErrors, ThrowOnError> => (options.client ?? client).post<CreateMemeResponses, CreateMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a meme
+ *
+ * Deletes the caller's meme in any status, with its reports and stored images. Its link answers 404 afterwards. A suspended user may delete.
+ */
+export const deleteMeme = <ThrowOnError extends boolean = false>(options: Options<DeleteMemeData, ThrowOnError>): RequestResult<DeleteMemeResponses, DeleteMemeErrors, ThrowOnError> => (options.client ?? client).delete<DeleteMemeResponses, DeleteMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes/{id}',
+    ...options
+});
+
+/**
  * Get a meme
  *
- * One published meme and the panel it was made from.
+ * A meme with its content and the panel it was made from. Anyone can read a published meme; a hidden or removed one answers 404 to everyone but its author, who sees its status and reason. The answer depends on the caller, so it is not cached (Cache-Control: no-store).
  */
-export const getMeme = <ThrowOnError extends boolean = false>(options: Options<GetMemeData, ThrowOnError>): RequestResult<GetMemeResponses, GetMemeErrors, ThrowOnError> => (options.client ?? client).get<GetMemeResponses, GetMemeErrors, ThrowOnError>({ url: '/api/v1/memes/{id}', ...options });
+export const getMeme = <ThrowOnError extends boolean = false>(options: Options<GetMemeData, ThrowOnError>): RequestResult<GetMemeResponses, GetMemeErrors, ThrowOnError> => (options.client ?? client).get<GetMemeResponses, GetMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes/{id}',
+    ...options
+});
 
 /**
  * Meme image
  *
- * The rendered PNG. The URL in a meme carries its content version (v) and is cached as immutable; an old version answers 404.
+ * The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone.
  */
 export const getMemeImage = <ThrowOnError extends boolean = false>(options: Options<GetMemeImageData, ThrowOnError>): RequestResult<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError> => (options.client ?? client).get<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError>({ url: '/api/v1/memes/{id}/image', ...options });
+
+/**
+ * Report a meme
+ *
+ * Reports a meme the caller can view and did not make. Reports from accounts under 24 hours old are refused. Open reports weigh 1 each, or 3 for a moderator or admin; at 3 the meme is hidden.
+ */
+export const reportMeme = <ThrowOnError extends boolean = false>(options: Options<ReportMemeData, ThrowOnError>): RequestResult<ReportMemeResponses, ReportMemeErrors, ThrowOnError> => (options.client ?? client).post<ReportMemeResponses, ReportMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes/{id}/reports',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Renderer for the browser

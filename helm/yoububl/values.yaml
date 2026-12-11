@@ -23,6 +23,12 @@ api:
     auth:
       issuer: "https://auth.yoububl.com/"
       audience: "https://yoububl.com/api"
+    # The share page (/m/{id}) fetches the web app's index.html from the web
+    # service and writes absolute Open Graph URLs from the public one.
+    # Empty webOrigin: http://web:<web.service.port>.
+    share:
+      webOrigin: ""
+      publicUrl: "https://yoububl.com"
   extraEnv: []
   resources:
     requests:

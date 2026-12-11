@@ -1,0 +1,251 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MemeDetail } from '../api/saved'
+import { problem, stubApi } from '../test/api'
+import type { Recorded } from '../test/api'
+import { setAuth } from '../test/auth0'
+import { Meme } from './Meme'
+
+vi.mock('@auth0/auth0-react', () => import('../test/auth0'))
+
+const base: MemeDetail = {
+  id: 'meme0001',
+  image: '/api/v1/memes/meme0001/image?v=abc',
+  width: 1500,
+  height: 1000,
+  source: { id: 'Pnl_0001', title: 'Mutt and Jeff', artist: 'Bud Fisher', circa_year: 1924, source_url: 'https://example.org/strip' },
+  content: { version: 2, areas: [{ area_id: 'a1', text: 'Any experience?' }], added: [{ kind: 'box', style: 'blend', box: [0, 0, 1, 1], text: 'Nope' }] },
+  author: { handle: 'ada' },
+  parent_id: null,
+  featured: false,
+  available: true,
+  mine: false,
+  status: 'published',
+  hidden_reason: null,
+  created_at: '2026-12-10T10:00:00Z',
+}
+
+function Where() {
+  const location = useLocation()
+  return <p>{`at ${location.pathname}`}</p>
+}
+
+let calls: Recorded[]
+
+function open(meme: MemeDetail | Response, state?: unknown, extra: (r: Recorded) => Response | undefined = () => undefined) {
+  calls = []
+  stubApi((r) => {
+    calls.push(r)
+    if (r.method === 'GET' && r.path === '/api/v1/memes/meme0001') return meme instanceof Response ? meme : Response.json(meme)
+    return extra(r)
+  })
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: '/m/meme0001', state }]}>
+      <Routes>
+        <Route path="/m/:id" element={<Meme />} />
+        <Route path="/account/memes" element={<Where />} />
+        <Route path="*" element={<Where />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('Meme page', () => {
+  beforeEach(() => {
+    setAuth()
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('shows the image at three widths, eagerly, with its size and credit', async () => {
+    open(base)
+    const img = await screen.findByRole('img', { name: 'Mutt and Jeff: Any experience? / Nope' })
+    expect(img).toHaveAttribute('width', '1500')
+    expect(img).toHaveAttribute('height', '1000')
+    expect(img).toHaveAttribute('loading', 'eager')
+    expect(img).toHaveAttribute('fetchpriority', 'high')
+    const srcset = img.getAttribute('srcset') ?? ''
+    expect(srcset).toContain('/api/v1/memes/meme0001/image?v=abc&w=480 480w')
+    expect(srcset).toContain('/api/v1/memes/meme0001/image?v=abc&w=960 960w')
+    expect(srcset).toContain('/api/v1/memes/meme0001/image?v=abc&w=1200 1200w')
+    expect(srcset).not.toMatch(/image\?v=abc \d+w/)
+    expect(img).toHaveAttribute('sizes', '(min-width: 752px) 720px, calc(100vw - 32px)')
+    expect(img).toHaveAttribute('src', '/api/v1/memes/meme0001/image?v=abc&w=960')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Meme by @ada')
+    expect(screen.getByText(/Bud Fisher, 1924/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Source' })).toHaveAttribute('href', 'https://example.org/strip')
+    expect(document.title).toBe('Meme by @ada | yoububl')
+  })
+
+  it('links Remix to the builder with the meme to start from', async () => {
+    open(base)
+    expect(await screen.findByRole('link', { name: 'Remix' })).toHaveAttribute('href', '/make/Pnl_0001?from=meme0001')
+  })
+
+  it('links to the original meme of a remix', async () => {
+    open({ ...base, parent_id: 'orig0001' })
+    expect(await screen.findByRole('link', { name: 'Original meme' })).toHaveAttribute('href', '/m/orig0001')
+  })
+
+  it('waits for sign-in to settle before asking, so the author sees their own meme', () => {
+    setAuth({ isLoading: true })
+    open(base)
+    expect(screen.getByRole('status')).toHaveTextContent('Loading meme')
+    expect(calls.filter((c) => c.path === '/api/v1/memes/meme0001')).toHaveLength(0)
+  })
+
+  it('shows the not found page for a meme that is gone', async () => {
+    open(problem(404, 'not_found', 'x'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+  })
+
+  it('says so when the server fails', async () => {
+    open(problem(500, 'internal', 'x'))
+    expect(await screen.findByText('The meme did not load')).toBeInTheDocument()
+  })
+
+  describe('signed out', () => {
+    it('has Share and Remix but no Report and no Delete', async () => {
+      open(base)
+      await screen.findByRole('img')
+      expect(screen.getByRole('button', { name: 'Share' })).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('button', { name: 'Report' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Share' })).not.toBeInTheDocument()
+    })
+
+    it('opens the share sheet on Share and closes it again', async () => {
+      open(base)
+      await userEvent.click(await screen.findByRole('button', { name: 'Share', expanded: false }))
+      const sheet = screen.getByRole('region', { name: 'Share' })
+      expect(within(sheet).getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Share', expanded: true }))
+      expect(screen.queryByRole('region', { name: 'Share' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('opens the share sheet, focused, when a save sent the author here', async () => {
+    setAuth({ isAuthenticated: true })
+    open({ ...base, mine: true }, { share: true })
+    const sheet = await screen.findByRole('region', { name: 'Share' })
+    expect(within(sheet).getByRole('button', { name: 'Copy link' })).toHaveFocus()
+  })
+
+  describe('signed in, not the author', () => {
+    beforeEach(() => {
+      setAuth({ isAuthenticated: true })
+    })
+
+    it('offers Report, not Delete, and opens the form in place', async () => {
+      open(base)
+      await userEvent.click(await screen.findByRole('button', { name: 'Report' }))
+      expect(screen.getByRole('form', { name: 'Report this meme' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('returns focus to Report when the form is cancelled', async () => {
+      open(base)
+      await userEvent.click(await screen.findByRole('button', { name: 'Report' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Report' })).toHaveFocus()
+      })
+    })
+
+    it('sends the report and shows the refusal for a new account', async () => {
+      open(base, undefined, (r) => (r.path === '/api/v1/memes/meme0001/reports' ? problem(403, 'account_too_new', 'x') : undefined))
+      await userEvent.click(await screen.findByRole('button', { name: 'Report' }))
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('24 hours old')
+    })
+
+    it('sends the report once the account is old enough', async () => {
+      open(base, undefined, (r) => (r.path === '/api/v1/memes/meme0001/reports' ? new Response(null, { status: 204 }) : undefined))
+      await userEvent.click(await screen.findByRole('button', { name: 'Report' }))
+      await userEvent.click(screen.getByRole('radio', { name: 'Hateful' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Send report' }))
+      expect(await screen.findByText('Report sent. A moderator will look at this meme.')).toBeInTheDocument()
+      expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ reason: 'hateful' })
+    })
+  })
+
+  describe('the author', () => {
+    beforeEach(() => {
+      setAuth({ isAuthenticated: true })
+    })
+
+    it('has Share and Remix for an available meme', async () => {
+      open({ ...base, mine: true })
+      expect(await screen.findByRole('button', { name: 'Share' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Remix' })).toBeInTheDocument()
+      expect(screen.queryByText(/no longer available/)).not.toBeInTheDocument()
+    })
+
+    it('has Delete and no Report', async () => {
+      open({ ...base, mine: true })
+      await screen.findByRole('img')
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Report' })).not.toBeInTheDocument()
+    })
+
+    it('confirms in place before deleting, then goes to My memes', async () => {
+      open({ ...base, mine: true }, undefined, (r) => (r.method === 'DELETE' ? new Response(null, { status: 204 }) : undefined))
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+      expect(screen.getByText('Delete this meme? Its link stops working.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+      expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+      await userEvent.click(screen.getByRole('button', { name: 'Delete meme' }))
+      expect(await screen.findByText('at /account/memes')).toBeInTheDocument()
+      expect(calls.find((c) => c.method === 'DELETE')?.path).toBe('/api/v1/memes/meme0001')
+    })
+
+    it('keeps the meme when the confirmation is cancelled', async () => {
+      open({ ...base, mine: true })
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+      expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    })
+
+    it('shows a failed delete and stays', async () => {
+      open({ ...base, mine: true }, undefined, (r) => (r.method === 'DELETE' ? problem(500, 'internal', 'x') : undefined))
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Delete meme' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('could not be deleted')
+      expect(screen.getByRole('button', { name: 'Delete meme' })).toBeEnabled()
+    })
+
+    it('explains a hidden meme and shows no image, share sheet, or report', async () => {
+      open({ ...base, mine: true, status: 'hidden', hidden_reason: 'reports', available: false })
+      expect(await screen.findByText(/^Hidden\. Other people reported it/)).toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: /Mutt and Jeff/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    })
+
+    it('says the panel is gone and offers only Delete when a published meme is not available', async () => {
+      open({ ...base, mine: true, available: false })
+      expect(await screen.findByText('The panel this meme was made from is no longer available.')).toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: /Mutt and Jeff/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Remix' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    })
+
+    it('does not open the share sheet for an unavailable meme, even from a save', async () => {
+      open({ ...base, mine: true, available: false }, { share: true })
+      await screen.findByText(/no longer available/)
+      expect(screen.queryByRole('region', { name: 'Share' })).not.toBeInTheDocument()
+    })
+
+    it('explains a removed meme', async () => {
+      open({ ...base, mine: true, status: 'removed', hidden_reason: 'A moderator removed it.', available: false })
+      expect(await screen.findByText('Removed. A moderator removed it.')).toBeInTheDocument()
+    })
+  })
+})

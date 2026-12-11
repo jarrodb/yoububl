@@ -4,20 +4,35 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jarrodb/yoububl/api/internal/apispec"
+	"github.com/jarrodb/yoububl/api/internal/auth"
 	"github.com/jarrodb/yoububl/api/internal/memes"
 	"github.com/jarrodb/yoububl/api/internal/problem"
+	"github.com/jarrodb/yoububl/api/internal/storage"
 )
 
-// MemeStore is what the handlers read memes from. *memes.Repo satisfies it.
+// MemeStore is what the handlers read and write memes through. *memes.Repo
+// satisfies it.
 type MemeStore interface {
 	List(ctx context.Context, cursor string, limit int) (memes.Page, error)
 	ListMix(ctx context.Context, seed int64, cursor string, limit int) (memes.Page, error)
 	Get(ctx context.Context, shortID string) (memes.Meme, error)
+	GetDetail(ctx context.Context, shortID string, viewer *uuid.UUID) (memes.Detail, error)
+	GetByIdempotencyKey(ctx context.Context, author, key uuid.UUID) (memes.Detail, error)
+	ListMine(ctx context.Context, author uuid.UUID, cursor string, limit int) (memes.DetailPage, error)
+	RecentSaves(ctx context.Context, author uuid.UUID) (int, error)
+	Create(ctx context.Context, n memes.NewMeme) (memes.Detail, bool, error)
+	Delete(ctx context.Context, shortID string, author uuid.UUID) (imageKey string, err error)
+	DeleteAccount(ctx context.Context, user uuid.UUID) (imageKeys []string, err error)
+	AddReport(ctx context.Context, r memes.Report) error
 }
 
-// MemeList is one page of published memes, newest first.
+// MemeList is one page of Funnies.
 type MemeList struct {
 	Items      []MemeView `json:"items" required:"true"`
 	NextCursor *string    `json:"next_cursor" description:"Pass as cursor for the next page; absent on the last page."`
@@ -26,7 +41,7 @@ type MemeList struct {
 // MemeView is a published meme and the credit of the panel it was made from.
 type MemeView struct {
 	ID     string        `json:"id" required:"true" description:"Short public ID; the meme's page is /m/{id}."`
-	Image  string        `json:"image" required:"true" description:"Path of the rendered PNG."`
+	Image  string        `json:"image" required:"true" description:"Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width."`
 	Width  int           `json:"width" required:"true"`
 	Height int           `json:"height" required:"true"`
 	Source MemeSourceRef `json:"source" required:"true"`
@@ -42,6 +57,65 @@ type MemeSourceRef struct {
 	SourceURL string `json:"source_url" required:"true"`
 }
 
+// MemeDetail is a meme with its content and standing.
+type MemeDetail struct {
+	MemeView
+	Content      MemeContent `json:"content" required:"true"`
+	Author       MemeAuthor  `json:"author" required:"true"`
+	ParentID     *string     `json:"parent_id" required:"true" description:"The meme this one remixes; null for none, or when that meme is no longer published."`
+	Featured     bool        `json:"featured" required:"true" description:"The meme is in Funnies."`
+	Mine         bool        `json:"mine" required:"true" description:"The caller made it."`
+	Status       string      `json:"status" required:"true" enum:"published,hidden,removed" description:"Hidden and removed memes answer 404 to everyone but their author."`
+	Available    bool        `json:"available" required:"true" description:"Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn."`
+	HiddenReason *string     `json:"hidden_reason" required:"true" description:"Why the meme is hidden or removed; set only when mine is true."`
+	CreatedAt    time.Time   `json:"created_at" required:"true"`
+
+	// replay marks a save answered from an earlier one: 200, not 201.
+	replay bool
+}
+
+// ResponseStatus is 200 for a save the idempotency key had made before.
+func (m MemeDetail) ResponseStatus() int {
+	if m.replay {
+		return http.StatusOK
+	}
+	return 0
+}
+
+// MemeAuthor is who made a meme.
+type MemeAuthor struct {
+	Handle *string `json:"handle" required:"true" description:"Null until the author chooses one."`
+}
+
+// MemeContent is what a meme says: one text per balloon of its panel, and the
+// bubbles it adds over the panel.
+type MemeContent struct {
+	Version int            `json:"version" required:"true" enum:"1,2" description:"2 adds added; 1 has none."`
+	Areas   []MemeAreaText `json:"areas" required:"true" description:"Exactly the panel's balloons, each once."`
+	Added   []AddedBubble  `json:"added" required:"true"`
+}
+
+// MemeAreaText is the text set into one balloon.
+type MemeAreaText struct {
+	AreaID string `json:"area_id" required:"true" format:"uuid"`
+	Text   string `json:"text" required:"true" maxLength:"2000"`
+}
+
+// AddedBubble is a bubble a meme draws over the panel.
+type AddedBubble struct {
+	Kind  string    `json:"kind" required:"true" enum:"oval,box"`
+	Box   []float64 `json:"box" required:"true" minItems:"4" maxItems:"4" description:"x0, y0, x1, y1, each from 0 to 1 across the panel."`
+	Tail  []float64 `json:"tail,omitempty" minItems:"2" maxItems:"2" description:"The tail tip, x then y from 0 to 1; drawn for the balloon style only."`
+	Style string    `json:"style" required:"true" enum:"blend,balloon"`
+	Text  string    `json:"text" required:"true" maxLength:"2000"`
+}
+
+// MemeDetailList is a page of the caller's memes.
+type MemeDetailList struct {
+	Items      []MemeDetail `json:"items" required:"true"`
+	NextCursor *string      `json:"next_cursor" description:"Pass as cursor for the next page; absent on the last page."`
+}
+
 type listMemesQuery struct {
 	Cursor *string `query:"cursor" description:"A next_cursor from the previous page, with the same order and seed."`
 	Limit  *int    `query:"limit" minimum:"1" maximum:"100" description:"Page size, 24 when absent."`
@@ -49,19 +123,35 @@ type listMemesQuery struct {
 	Seed   *int64  `query:"seed" description:"Shuffle key for order=mix; the same seed gives the same order. Required with mix."`
 }
 
+type listMyMemesQuery struct {
+	Cursor *string `query:"cursor" description:"A next_cursor from the previous page."`
+	Limit  *int    `query:"limit" minimum:"1" maximum:"100" description:"Page size, 24 when absent."`
+}
+
 type memePath struct {
 	ID string `path:"id" pattern:"^[A-Za-z0-9_-]{8}$" description:"Short public ID."`
 }
 
+// memeImageQuery adds the width to the version of imageQuery.
+type memeImageQuery struct {
+	V *string `query:"v" description:"Content version from the image URL; a version that is not the current one answers 404."`
+	W *int    `query:"w" description:"480, 960 or 1200: a JPEG scaled to this width, never upscaled. Without it the PNG."`
+}
+
+func pageParams(limit *int, cursor *string) (int, string) {
+	n := defaultPageSize
+	if limit != nil {
+		n = min(max(*limit, 1), maxPageSize)
+	}
+	c := ""
+	if cursor != nil {
+		c = *cursor
+	}
+	return n, c
+}
+
 func (h *handlers) listMemes(ctx context.Context, q listMemesQuery) (MemeList, error) {
-	limit := defaultPageSize
-	if q.Limit != nil {
-		limit = min(max(*q.Limit, 1), maxPageSize)
-	}
-	cursor := ""
-	if q.Cursor != nil {
-		cursor = *q.Cursor
-	}
+	limit, cursor := pageParams(q.Limit, q.Cursor)
 	var page memes.Page
 	var err error
 	switch {
@@ -91,20 +181,77 @@ func (h *handlers) listMemes(ctx context.Context, q listMemesQuery) (MemeList, e
 	return out, nil
 }
 
-func (h *handlers) getMeme(ctx context.Context, p memePath) (MemeView, error) {
-	m, err := h.memes.Get(ctx, p.ID)
-	if errors.Is(err, memes.ErrNotFound) {
-		return MemeView{}, problem.NotFound()
+// viewerID is the signed-in user of the request, nil when anonymous.
+func viewerID(ctx context.Context) *uuid.UUID {
+	if p, ok := auth.FromContext(ctx); ok {
+		return &p.UserID
 	}
-	if err != nil {
-		return MemeView{}, err
-	}
-	return memeView(m), nil
+	return nil
 }
 
-// getMemeImage serves the stored render. Like source images, a versioned
-// request must name the current version and is cached as immutable.
-func (h *handlers) getMemeImage(ctx context.Context, p memePath, q imageQuery) (apispec.Blob, error) {
+func (h *handlers) getMeme(ctx context.Context, p memePath) (MemeDetail, error) {
+	viewer := viewerID(ctx)
+	d, err := h.memes.GetDetail(ctx, p.ID, viewer)
+	if errors.Is(err, memes.ErrNotFound) {
+		return MemeDetail{}, problem.NotFound()
+	}
+	if err != nil {
+		return MemeDetail{}, err
+	}
+	return memeDetail(d, viewer), nil
+}
+
+func (h *handlers) listMyMemes(ctx context.Context, q listMyMemesQuery) (MemeDetailList, error) {
+	p, err := auth.RequireUser(ctx)
+	if err != nil {
+		return MemeDetailList{}, err
+	}
+	limit, cursor := pageParams(q.Limit, q.Cursor)
+	page, err := h.memes.ListMine(ctx, p.UserID, cursor, limit)
+	if errors.Is(err, memes.ErrBadCursor) {
+		return MemeDetailList{}, problem.BadRequest("The cursor is not one this API issued.")
+	}
+	if err != nil {
+		return MemeDetailList{}, err
+	}
+	out := MemeDetailList{Items: make([]MemeDetail, 0, len(page.Items))}
+	for _, d := range page.Items {
+		out.Items = append(out.Items, memeDetail(d, &p.UserID))
+	}
+	if page.Next != "" {
+		out.NextCursor = &page.Next
+	}
+	return out, nil
+}
+
+func (h *handlers) deleteMeme(ctx context.Context, p memePath) (apispec.NoContent, error) {
+	// A suspended user may delete, as they may delete the account.
+	user, err := auth.RequireUser(ctx)
+	if err != nil {
+		return apispec.NoContent{}, err
+	}
+	imageKey, err := h.memes.Delete(ctx, p.ID, user.UserID)
+	if errors.Is(err, memes.ErrNotFound) {
+		return apispec.NoContent{}, problem.NotFound()
+	}
+	if err != nil {
+		return apispec.NoContent{}, err
+	}
+	if imageKey != "" {
+		h.deleteImages(ctx, imageKey)
+	}
+	return apispec.NoContent{}, nil
+}
+
+// imageCache lets a CDN or browser keep a meme image for an hour: a meme
+// hidden or deleted stops showing within that time. The URL's version (v)
+// does not make it immutable, since the meme's standing can change under it.
+const imageCache = "public, max-age=3600"
+
+// getMemeImage serves the stored render, or a JPEG of it at a given width.
+// Only a meme anyone may see has an image: a hidden or removed meme's is 404
+// even to its author. A versioned request must name the current version.
+func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuery) (apispec.Blob, error) {
 	m, err := h.memes.Get(ctx, p.ID)
 	if errors.Is(err, memes.ErrNotFound) {
 		return apispec.Blob{}, problem.NotFound()
@@ -112,18 +259,29 @@ func (h *handlers) getMemeImage(ctx context.Context, p memePath, q imageQuery) (
 	if err != nil {
 		return apispec.Blob{}, err
 	}
-	cache := revalidate
-	if q.V != nil {
-		if *q.V != keyVersion(m.ImageKey) {
-			return apispec.Blob{}, problem.NotFound()
-		}
-		cache = immutable
+	if q.V != nil && *q.V != keyVersion(m.ImageKey) {
+		return apispec.Blob{}, problem.NotFound()
 	}
-	obj, err := h.objects.Get(ctx, m.ImageKey)
+	key := m.ImageKey
+	if q.W != nil {
+		if !validWidth(*q.W) {
+			return apispec.Blob{}, problem.BadRequest("w is 480, 960 or 1200.")
+		}
+		key = widthKey(m.ImageKey, *q.W)
+	}
+	obj, err := h.objects.Get(ctx, key)
+	if errors.Is(err, storage.ErrNotFound) && q.W != nil {
+		if err = h.makeWidth(ctx, p.ID, m.ImageKey, *q.W); err == nil {
+			obj, err = h.objects.Get(ctx, key)
+		}
+	}
+	if errors.Is(err, memes.ErrNotFound) {
+		return apispec.Blob{}, problem.NotFound()
+	}
 	if err != nil {
 		return apispec.Blob{}, fmt.Errorf("meme %s: %w", p.ID, err)
 	}
-	return apispec.Blob{ContentType: obj.ContentType, Size: obj.Size, ETag: obj.ETag, CacheControl: cache, Body: obj.Body}, nil
+	return apispec.Blob{ContentType: obj.ContentType, Size: obj.Size, ETag: obj.ETag, CacheControl: imageCache, Body: obj.Body}, nil
 }
 
 func memeView(m memes.Meme) MemeView {
@@ -137,4 +295,40 @@ func memeView(m memes.Meme) MemeView {
 			CircaYear: m.Source.CircaYear, SourceURL: m.Source.SourceURL,
 		},
 	}
+}
+
+// memeDetail is d as viewer sees it. The reason a meme is hidden is for its
+// author only.
+func memeDetail(d memes.Detail, viewer *uuid.UUID) MemeDetail {
+	mine := viewer != nil && d.AuthorID != nil && *viewer == *d.AuthorID
+	out := MemeDetail{
+		MemeView:  memeView(d.Meme),
+		Content:   contentView(d.Content),
+		Author:    MemeAuthor{Handle: d.AuthorHandle},
+		ParentID:  d.ParentShortID,
+		Featured:  d.FeaturedAt != nil,
+		Mine:      mine,
+		Status:    d.Status,
+		Available: d.Available,
+		CreatedAt: d.CreatedAt,
+	}
+	if mine {
+		out.HiddenReason = d.HiddenReason
+	}
+	return out
+}
+
+func contentView(c memes.Content) MemeContent {
+	out := MemeContent{Version: c.Version, Areas: make([]MemeAreaText, 0, len(c.Areas)), Added: make([]AddedBubble, 0, len(c.Added))}
+	for _, a := range c.Areas {
+		out.Areas = append(out.Areas, MemeAreaText{AreaID: a.AreaID.String(), Text: a.Text})
+	}
+	for _, a := range c.Added {
+		b := AddedBubble{Kind: a.Kind, Box: a.Box[:], Style: a.Style, Text: a.Text}
+		if a.Tail != nil {
+			b.Tail = a.Tail[:]
+		}
+		out.Added = append(out.Added, b)
+	}
+	return out
 }

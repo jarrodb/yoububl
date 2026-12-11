@@ -33,6 +33,9 @@ func Mount(router chi.Router, s Spec, opts MountOptions) error {
 
 func handler(op Op, opts MountOptions) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if op.CacheControl != "" {
+			w.Header().Set("Cache-Control", op.CacheControl)
+		}
 		req, err := op.decode(w, r)
 		if err != nil {
 			opts.WriteError(w, r, err)

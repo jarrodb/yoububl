@@ -9,7 +9,7 @@ servers:
 paths:
   /api/v1/me:
     delete:
-      description: 'Deletes the caller''s account and their memes. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.'
+      description: 'Deletes the caller''s account, their memes with the stored images, and their reports. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.'
       operationId: deleteMe
       responses:
         "204":
@@ -92,9 +92,56 @@ paths:
       summary: Choose a handle
       tags:
         - me
+  /api/v1/me/memes:
+    get:
+      description: Every meme the caller saved, newest first, in every status, in cursor pages.
+      operationId: listMyMemes
+      parameters:
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemeDetailList'
+          description: One page of memes.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+      security:
+        - bearerAuth: []
+      summary: The caller's memes
+      tags:
+        - me
   /api/v1/memes:
     get:
-      description: Published memes newest first (Funnies New), in cursor pages.
+      description: The featured memes, newest featured first or shuffled (order=mix), in cursor pages. A meme only its link shows is not listed.
       operationId: listMemes
       parameters:
         - description: A next_cursor from the previous page, with the same order and seed.
@@ -147,12 +194,119 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: A parameter is not valid (bad_request).
-      summary: List memes
+      summary: List Funnies
+      tags:
+        - memes
+    post:
+      description: 'Renders the meme on the server and stores it under a link anyone can open. Saving a draft again with the same idempotency_key returns the meme the first save made. A caller may save 200 memes per rolling 24 hours, one at a time. Checks run in order: panel, version, balloons, text length, added bubbles, empty, parent, quota, then the render.'
+      operationId: createMeme
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMemeRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemeDetail'
+          description: 'The idempotency key was used before: the meme it made.'
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemeDetail'
+          description: The meme was saved.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The account is suspended (suspended).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such panel, or it is not public (not_found).
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit (the panel''s balloons first, then the added bubbles).'
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is over the quota (save_quota) or has a save running (save_in_flight).
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The server is lettering other memes (busy); the Retry-After header says when to try again.
+      security:
+        - bearerAuth: []
+      summary: Save a meme
       tags:
         - memes
   /api/v1/memes/{id}:
+    delete:
+      description: Deletes the caller's meme in any status, with its reports and stored images. Its link answers 404 afterwards. A suspended user may delete.
+      operationId: deleteMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "204":
+          description: The meme is gone.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, or it is not published (not_found).
+      security:
+        - bearerAuth: []
+      summary: Delete a meme
+      tags:
+        - memes
     get:
-      description: One published meme and the panel it was made from.
+      description: 'A meme with its content and the panel it was made from. Anyone can read a published meme; a hidden or removed one answers 404 to everyone but its author, who sees its status and reason. The answer depends on the caller, so it is not cached (Cache-Control: no-store).'
       operationId: getMeme
       parameters:
         - description: Short public ID.
@@ -168,7 +322,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MemeView'
+                $ref: '#/components/schemas/MemeDetail'
           description: The meme.
         "400":
           content:
@@ -182,12 +336,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: No such meme, or it is not published (not_found).
+      security:
+        - bearerAuth: []
       summary: Get a meme
       tags:
         - memes
   /api/v1/memes/{id}/image:
     get:
-      description: The rendered PNG. The URL in a meme carries its content version (v) and is cached as immutable; an old version answers 404.
+      description: The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone.
       operationId: getMemeImage
       parameters:
         - description: Short public ID.
@@ -198,22 +354,34 @@ paths:
             description: Short public ID.
             pattern: ^[A-Za-z0-9_-]{8}$
             type: string
-        - description: Content version from the image or thumb URL; changes when the image does.
+        - description: Content version from the image URL; a version that is not the current one answers 404.
           in: query
           name: v
           schema:
-            description: Content version from the image or thumb URL; changes when the image does.
+            description: Content version from the image URL; a version that is not the current one answers 404.
             type:
               - "null"
               - string
+        - description: '480, 960 or 1200: a JPEG scaled to this width, never upscaled. Without it the PNG.'
+          in: query
+          name: w
+          schema:
+            description: '480, 960 or 1200: a JPEG scaled to this width, never upscaled. Without it the PNG.'
+            type:
+              - "null"
+              - integer
       responses:
         "200":
           content:
+            image/jpeg:
+              schema:
+                format: binary
+                type: string
             image/png:
               schema:
                 format: binary
                 type: string
-          description: The image.
+          description: The PNG, or the JPEG when w is set.
         "400":
           content:
             application/problem+json:
@@ -227,6 +395,69 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: No such meme, or it is not published (not_found).
       summary: Meme image
+      tags:
+        - memes
+  /api/v1/memes/{id}/reports:
+    post:
+      description: Reports a meme the caller can view and did not make. Reports from accounts under 24 hours old are refused. Open reports weigh 1 each, or 3 for a moderator or admin; at 3 the meme is hidden.
+      operationId: reportMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportRequest'
+        required: true
+      responses:
+        "204":
+          description: The report was recorded.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The account is suspended (suspended) or under 24 hours old (account_too_new).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, or it is not published (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller reported this meme before (already_reported).
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The meme is the caller's own (own_meme), or a note is missing for other (note_required) or over 500 characters (note_too_long).
+      security:
+        - bearerAuth: []
+      summary: Report a meme
       tags:
         - memes
   /api/v1/render/{version}/{file}:
@@ -470,6 +701,45 @@ paths:
         - ops
 components:
   schemas:
+    AddedBubble:
+      properties:
+        box:
+          description: x0, y0, x1, y1, each from 0 to 1 across the panel.
+          items:
+            format: double
+            type: number
+          maxItems: 4
+          minItems: 4
+          type:
+            - array
+            - "null"
+        kind:
+          enum:
+            - oval
+            - box
+          type: string
+        style:
+          enum:
+            - blend
+            - balloon
+          type: string
+        tail:
+          description: The tail tip, x then y from 0 to 1; drawn for the balloon style only.
+          items:
+            format: double
+            type: number
+          maxItems: 2
+          minItems: 2
+          type: array
+        text:
+          maxLength: 2000
+          type: string
+      required:
+        - kind
+        - box
+        - style
+        - text
+      type: object
     AreaView:
       properties:
         id:
@@ -505,6 +775,27 @@ components:
         - kind
         - seed
         - tolerance
+      type: object
+    CreateMemeRequest:
+      properties:
+        content:
+          $ref: '#/components/schemas/MemeContent'
+        idempotency_key:
+          description: Made by the client for each draft; saving it again returns the meme it made the first time.
+          format: uuid
+          type: string
+        parent_id:
+          description: The meme this one remixes, which the caller may view.
+          pattern: ^[A-Za-z0-9_-]{8}$
+          type: string
+        source_id:
+          description: The panel's short ID.
+          pattern: ^[A-Za-z0-9_-]{8}$
+          type: string
+      required:
+        - source_id
+        - content
+        - idempotency_key
       type: object
     FieldError:
       properties:
@@ -556,6 +847,133 @@ components:
         - created_at
         - handle_changeable_at
       type: object
+    MemeAreaText:
+      properties:
+        area_id:
+          format: uuid
+          type: string
+        text:
+          maxLength: 2000
+          type: string
+      required:
+        - area_id
+        - text
+      type: object
+    MemeAuthor:
+      properties:
+        handle:
+          description: Null until the author chooses one.
+          type:
+            - "null"
+            - string
+      required:
+        - handle
+      type: object
+    MemeContent:
+      properties:
+        added:
+          items:
+            $ref: '#/components/schemas/AddedBubble'
+          type:
+            - array
+            - "null"
+        areas:
+          description: Exactly the panel's balloons, each once.
+          items:
+            $ref: '#/components/schemas/MemeAreaText'
+          type:
+            - array
+            - "null"
+        version:
+          description: 2 adds added; 1 has none.
+          enum:
+            - 1
+            - 2
+          type: integer
+      required:
+        - version
+        - areas
+        - added
+      type: object
+    MemeDetail:
+      properties:
+        author:
+          $ref: '#/components/schemas/MemeAuthor'
+        available:
+          description: 'Anyone can open the meme''s link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn.'
+          type: boolean
+        content:
+          $ref: '#/components/schemas/MemeContent'
+        created_at:
+          format: date-time
+          type: string
+        featured:
+          description: The meme is in Funnies.
+          type: boolean
+        height:
+          type: integer
+        hidden_reason:
+          description: Why the meme is hidden or removed; set only when mine is true.
+          type:
+            - "null"
+            - string
+        id:
+          description: Short public ID; the meme's page is /m/{id}.
+          type: string
+        image:
+          description: Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
+          type: string
+        mine:
+          description: The caller made it.
+          type: boolean
+        parent_id:
+          description: The meme this one remixes; null for none, or when that meme is no longer published.
+          type:
+            - "null"
+            - string
+        source:
+          $ref: '#/components/schemas/MemeSourceRef'
+        status:
+          description: Hidden and removed memes answer 404 to everyone but their author.
+          enum:
+            - published
+            - hidden
+            - removed
+          type: string
+        width:
+          type: integer
+      required:
+        - id
+        - image
+        - width
+        - height
+        - source
+        - content
+        - author
+        - parent_id
+        - featured
+        - mine
+        - status
+        - available
+        - hidden_reason
+        - created_at
+      type: object
+    MemeDetailList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/MemeDetail'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
     MemeList:
       properties:
         items:
@@ -601,7 +1019,7 @@ components:
           description: Short public ID; the meme's page is /m/{id}.
           type: string
         image:
-          description: Path of the rendered PNG.
+          description: Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
           type: string
         source:
           $ref: '#/components/schemas/MemeSourceRef'
@@ -617,6 +1035,9 @@ components:
     Problem:
       description: RFC 9457 problem detail.
       properties:
+        area:
+          description: 'With text_overflow: the 0-based index of the bubble whose text does not fit, over the panel''s balloons first and then the added bubbles.'
+          type: integer
         code:
           description: Names the problem; branch on it, not on status or title.
           type: string
@@ -639,6 +1060,23 @@ components:
         - type
         - title
         - status
+      type: object
+    ReportRequest:
+      properties:
+        note:
+          description: Required for reason other.
+          maxLength: 500
+          type: string
+        reason:
+          enum:
+            - hateful
+            - sexual
+            - harassment
+            - spam
+            - other
+          type: string
+      required:
+        - reason
       type: object
     SetHandleRequest:
       properties:

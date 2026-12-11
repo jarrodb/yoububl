@@ -64,6 +64,10 @@ spec:
               value: {{ .Values.api.config.auth.issuer | quote }}
             - name: YOUBUBL_AUTH_AUDIENCE
               value: {{ .Values.api.config.auth.audience | quote }}
+            - name: YOUBUBL_WEB_ORIGIN
+              value: {{ .Values.api.config.share.webOrigin | default (printf "http://web:%v" .Values.web.service.port) | quote }}
+            - name: YOUBUBL_PUBLIC_URL
+              value: {{ required "api.config.share.publicUrl is required" .Values.api.config.share.publicUrl | quote }}
             - name: YOUBUBL_LOG_LEVEL
               value: {{ .Values.api.config.logLevel | quote }}
             {{- include "yoububl.s3Env" . | nindent 12 }}

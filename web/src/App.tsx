@@ -5,6 +5,8 @@ import { Account } from './pages/Account'
 import { Builder } from './pages/Builder'
 import { Funnies } from './pages/Funnies'
 import { Make } from './pages/Make'
+import { Meme } from './pages/Meme'
+import { MyMemes } from './pages/MyMemes'
 import { NotFound } from './pages/NotFound'
 import { Upload } from './pages/Upload'
 import { Welcome } from './pages/Welcome'
@@ -32,6 +34,15 @@ export function App() {
             element={
               <RequireSignIn>
                 <Account />
+              </RequireSignIn>
+            }
+          />
+          <Route path="m/:id" element={<Meme />} />
+          <Route
+            path="account/memes"
+            element={
+              <RequireSignIn>
+                <MyMemes />
               </RequireSignIn>
             }
           />

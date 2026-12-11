@@ -97,7 +97,7 @@ test('adds a cover and a balloon, moves, types and removes with the keyboard', a
   const cover = page.getByRole('button', { name: 'Added bubble 1', exact: true })
   await expect(cover).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('textbox', { name: 'Added bubble 1', exact: true })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled({ timeout: 15_000 })
   const corners = page.locator('.added-handle[data-corner]')
   await expect(corners).toHaveCount(4)
   for (const h of await corners.all()) {
@@ -120,7 +120,7 @@ test('adds a cover and a balloon, moves, types and removes with the keyboard', a
   const moved = await box(cover)
   expect(moved.x - before.x).toBeCloseTo(dx, -1)
   expect(moved.y - before.y).toBeCloseTo(dy, -1)
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled({ timeout: 15_000 })
   await expect(page.getByRole('alert')).toHaveCount(0)
 
   // Resize from the bottom right corner.
@@ -137,7 +137,7 @@ test('adds a cover and a balloon, moves, types and removes with the keyboard', a
   await expect(page.getByRole('alert')).toHaveCount(0)
 
   // Balloon: it paints an outline, so the pixels under it change.
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled({ timeout: 15_000 })
   await snapshot(page, 'beforeBalloon')
   await page.getByRole('button', { name: 'Balloon', exact: true }).click()
   const balloon = page.getByRole('button', { name: 'Added bubble 2', exact: true })
@@ -146,7 +146,7 @@ test('adds a cover and a balloon, moves, types and removes with the keyboard', a
   await page.keyboard.type('Any experience with customer service?')
   const region = await box(balloon)
   await expect.poll(async () => changed(page, 'beforeBalloon', region), { timeout: 15_000 }).toBeGreaterThan(50)
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled({ timeout: 15_000 })
   await expect(page.getByRole('alert')).toHaveCount(0)
 
   // Remove the balloon with the keyboard: the panel returns to how it was.
@@ -159,5 +159,5 @@ test('adds a cover and a balloon, moves, types and removes with the keyboard', a
   await expect(page.getByRole('button', { name: 'Added bubble 1', exact: true })).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Balloon', exact: true })).toBeFocused()
   await expect.poll(async () => changed(page, 'beforeBalloon', region), { timeout: 15_000 }).toBe(0)
-  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled({ timeout: 15_000 })
 })

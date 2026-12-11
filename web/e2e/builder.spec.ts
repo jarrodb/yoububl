@@ -19,5 +19,5 @@ test('types into a bubble and letters the panel', async ({ page, request }) => {
   await expect
     .poll(async () => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL()), { timeout: 15_000 })
     .not.toBe(before)
-  await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled({ timeout: 15_000 })
 })

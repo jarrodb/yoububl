@@ -1,0 +1,175 @@
+import { useAuth0 } from '@auth0/auth0-react'
+import { useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { COLUMN_SIZES, imageFallback, imageSrcSet } from '../api/saved'
+import type { MemeDetail } from '../api/saved'
+import { creditLine } from '../api/sources'
+import { useMeme } from '../api/useMeme'
+import { EmptyState } from '../shell/EmptyState'
+import { usePageTitle } from '../shell/usePageTitle'
+import { DeleteMeme } from './meme/DeleteMeme'
+import { ReportForm } from './meme/ReportForm'
+import { ShareSheet } from './meme/ShareSheet'
+import { NotFound } from './NotFound'
+
+function openedByASave(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && 'share' in state && state.share === true
+}
+
+export function Meme() {
+  const { id = '' } = useParams()
+  const { isLoading, isAuthenticated } = useAuth0()
+  const meme = useMeme(id, !isLoading, isAuthenticated)
+  usePageTitle(meme.status === 'ready' ? titleOf(meme.meme) : 'Meme')
+  if (meme.status === 'missing') return <NotFound />
+  if (meme.status === 'error') {
+    return <EmptyState title="The meme did not load">The server did not answer. Reload to try again.</EmptyState>
+  }
+  if (meme.status === 'loading') {
+    return (
+      <p className="status status-fill" role="status">
+        Loading meme…
+      </p>
+    )
+  }
+  return <Loaded key={id} meme={meme.meme} />
+}
+
+function titleOf(m: MemeDetail): string {
+  return m.author.handle ? `Meme by @${m.author.handle}` : 'Meme'
+}
+
+const HIDDEN_REASONS: Record<string, string> = {
+  reports: 'Other people reported it. It stays hidden until a moderator looks at it.',
+}
+
+const WITHDRAWN = 'The panel this meme was made from is no longer available.'
+
+function statusNote(m: MemeDetail): string | null {
+  if (m.status === 'published') return m.available ? null : WITHDRAWN
+  const reason = m.hidden_reason ? (HIDDEN_REASONS[m.hidden_reason] ?? m.hidden_reason) : null
+  const head = m.status === 'hidden' ? 'Hidden.' : 'Removed.'
+  return reason ? `${head} ${reason}` : head
+}
+
+function Loaded({ meme }: { meme: MemeDetail }) {
+  const { isAuthenticated } = useAuth0()
+  const navigate = useNavigate()
+  const location = useLocation()
+  // A save sends people here with the sheet open; anyone else finds it closed.
+  const [openedBySave] = useState(() => openedByASave(location.state))
+  const [sheet, setSheet] = useState(openedBySave)
+  const [reporting, setReporting] = useState(false)
+  const reportTrigger = useRef<HTMLButtonElement>(null)
+
+  // Anyone can open the link and image only while the meme is available: published, from a panel still approved.
+  const visible = meme.available
+  const note = meme.mine ? statusNote(meme) : null
+  const canReport = isAuthenticated && !meme.mine && visible
+  const remixPath = `/make/${meme.source.id}?from=${meme.id}`
+
+  return (
+    <div className="column">
+      <div className="page-head">
+        <h1>{titleOf(meme)}</h1>
+        <div className="page-actions">
+          {visible && (
+            <button
+              type="button"
+              className={meme.mine && !sheet ? 'button button-primary' : 'button'}
+              aria-expanded={sheet}
+              onClick={() => {
+                setSheet(!sheet)
+              }}
+            >
+              Share
+            </button>
+          )}
+          {visible && (
+            <Link to={remixPath} className={!meme.mine && !sheet ? 'button button-primary' : 'button'}>
+              Remix
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {note && (
+        <p className="notice-block" role="status">
+          {note}
+        </p>
+      )}
+
+      {sheet && visible && <ShareSheet id={meme.id} image={meme.image} focusOnOpen={openedBySave} />}
+
+      {visible && (
+        <img
+          className="feed-image meme-image"
+          src={imageFallback(meme.image)}
+          srcSet={imageSrcSet(meme.image, meme.width)}
+          sizes={COLUMN_SIZES}
+          alt={altOf(meme)}
+          width={meme.width}
+          height={meme.height}
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
+        />
+      )}
+      <p className="credit">
+        {creditLine(meme.source)}. {meme.source.title}.{' '}
+        {meme.source.source_url && (
+          <a href={meme.source.source_url} target="_blank" rel="noreferrer">
+            Source
+          </a>
+        )}
+        {meme.parent_id && (
+          <>
+            {' '}
+            <Link to={`/m/${meme.parent_id}`}>Original meme</Link>
+          </>
+        )}
+      </p>
+
+      {(meme.mine || canReport) && (
+        <div className="meme-tools">
+          {meme.mine && (
+            <DeleteMeme
+              id={meme.id}
+              onDeleted={() => {
+                void navigate('/account/memes', { replace: true })
+              }}
+            />
+          )}
+          {canReport &&
+            (reporting ? (
+              <ReportForm
+                id={meme.id}
+                onClose={() => {
+                  setReporting(false)
+                  // The trigger is back after this render; focus it then.
+                  requestAnimationFrame(() => reportTrigger.current?.focus())
+                }}
+              />
+            ) : (
+              <button
+                ref={reportTrigger}
+                type="button"
+                className="button"
+                onClick={() => {
+                  setReporting(true)
+                }}
+              >
+                Report
+              </button>
+            ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The lines on the meme, as the description of its image. */
+function altOf(m: MemeDetail): string {
+  const lines = [...(m.content.areas ?? []).map((a) => a.text), ...(m.content.added ?? []).map((b) => b.text)].map((t) => t.trim()).filter((t) => t !== '')
+  return lines.length > 0 ? `${m.source.title}: ${lines.join(' / ')}` : m.source.title
+}

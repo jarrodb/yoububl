@@ -84,7 +84,8 @@ function placeNew(state: AddedState, preset: Preset): PlacedBubble {
   const free = SPOTS.map(([x, y]) => at(x, y)).find((c) => state.bubbles.every((b) => !overlaps(c, b.box)))
   // Every spot taken: stagger from the center.
   const offset = (state.bubbles.length % STAGGER_STEPS) * STAGGER
-  const box: Box = free ?? at(SPOTS[0]![0] + offset, SPOTS[0]![1] + offset)
+  const [cx, cy] = SPOTS[0] ?? [0, 0]
+  const box: Box = free ?? at(cx + offset, cy + offset)
   const balloon = preset === 'balloon'
   return {
     id: state.nextId,
@@ -215,4 +216,11 @@ export function toNormalized(
 ): Point | null {
   if (rect.width <= 0 || rect.height <= 0) return null
   return [(clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height]
+}
+
+/** The state with these bubbles already placed, as a restored draft or a remix has them. */
+export function withBubbles(state: AddedState, bubbles: PlacedBubble[]): AddedState {
+  const kept = bubbles.slice(0, MAX_ADDED)
+  const nextId = kept.reduce((top, b) => Math.max(top, b.id), 0) + 1
+  return { ...state, nextId, selected: null, bubbles: kept }
 }

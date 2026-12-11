@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -15,14 +16,19 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/server"
 )
 
-type fakeMemes map[string]memes.Meme
+// fakeMemes serves the public reads from a map; anything else panics on the
+// nil embedded store.
+type fakeMemes struct {
+	server.MemeStore
+	byID map[string]memes.Meme
+}
 
 func (f fakeMemes) List(_ context.Context, cursor string, _ int) (memes.Page, error) {
 	if cursor == "bad" {
 		return memes.Page{}, memes.ErrBadCursor
 	}
 	var p memes.Page
-	for _, m := range f {
+	for _, m := range f.byID {
 		p.Items = append(p.Items, m)
 	}
 	return p, nil
@@ -33,20 +39,28 @@ func (f fakeMemes) ListMix(ctx context.Context, _ int64, cursor string, limit in
 }
 
 func (f fakeMemes) Get(_ context.Context, id string) (memes.Meme, error) {
-	m, ok := f[id]
+	m, ok := f.byID[id]
 	if !ok {
 		return memes.Meme{}, memes.ErrNotFound
 	}
 	return m, nil
 }
 
+func (f fakeMemes) GetDetail(ctx context.Context, id string, _ *uuid.UUID) (memes.Detail, error) {
+	m, err := f.Get(ctx, id)
+	if err != nil {
+		return memes.Detail{}, err
+	}
+	return memes.Detail{Meme: m, Status: memes.StatusPublished, Available: true}, nil
+}
+
 func TestMemes(t *testing.T) {
 	t.Parallel()
 	year := 1924
-	ms := fakeMemes{"Meme0001": {
+	ms := fakeMemes{byID: map[string]memes.Meme{"Meme0001": {
 		ShortID: "Meme0001", Width: 400, Height: 300, ImageKey: "renders/a.png",
 		Source: memes.SourceRef{ShortID: "Pnl_0001", Title: "Mutt and Jeff", Artist: "Bud Fisher", CircaYear: &year},
-	}}
+	}}}
 	log, err := logging.NewWriter(io.Discard, "")
 	require.NoError(t, err)
 	h, err := server.New(server.Deps{
@@ -68,7 +82,7 @@ func TestMemes(t *testing.T) {
 	rec = do(h, http.MethodGet, m.Image)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "PNGDATA", rec.Body.String())
-	assert.Contains(t, rec.Header().Get("Cache-Control"), "immutable")
+	assert.Equal(t, "public, max-age=3600", rec.Header().Get("Cache-Control"), "an hour, never immutable: a hidden meme must stop showing")
 
 	for path, want := range map[string]int{
 		"/api/v1/memes/Meme0001":                      http.StatusOK,

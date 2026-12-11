@@ -164,7 +164,8 @@ type Seeded struct {
 }
 
 // UpsertSeed writes a seed source as approved, keyed by Ref, and replaces
-// its areas. Running the import again updates sources in place.
+// its areas by their order, keeping the IDs of those that remain. Running the
+// import again updates sources in place.
 func (r *Repo) UpsertSeed(ctx context.Context, s Seed) (Seeded, error) {
 	var out Seeded
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
@@ -184,9 +185,9 @@ func (r *Repo) UpsertSeed(ctx context.Context, s Seed) (Seeded, error) {
 		}
 		id := out.ID
 		out.AreaIDs = out.AreaIDs[:0]
-		if _, err := tx.Exec(ctx, `DELETE FROM areas WHERE source_id = $1`, id); err != nil {
-			return err
-		}
+		// Areas are kept by their place in the panel: memes name them by ID,
+		// so a re-import updates each in place and only adds or drops the
+		// ones past the old count.
 		for i, a := range s.Areas {
 			var sx, sy *float64
 			if a.Seed != nil {
@@ -199,11 +200,19 @@ func (r *Repo) UpsertSeed(ctx context.Context, s Seed) (Seeded, error) {
 			var areaID uuid.UUID
 			if err := tx.QueryRow(ctx, `
 				INSERT INTO areas (source_id, ord, kind, seed_x, seed_y, tolerance, paper, ink)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				ON CONFLICT (source_id, ord) DO UPDATE SET
+				    kind = EXCLUDED.kind, seed_x = EXCLUDED.seed_x, seed_y = EXCLUDED.seed_y,
+				    tolerance = EXCLUDED.tolerance, paper = EXCLUDED.paper, ink = EXCLUDED.ink,
+				    updated_at = now()
+				RETURNING id`,
 				id, i, kind, sx, sy, a.Tolerance, a.Paper, a.Ink).Scan(&areaID); err != nil {
 				return err
 			}
 			out.AreaIDs = append(out.AreaIDs, areaID)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM areas WHERE source_id = $1 AND ord >= $2`, id, len(s.Areas)); err != nil {
+			return err
 		}
 		return nil
 	})

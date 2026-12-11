@@ -1,6 +1,10 @@
+import { useAuth0 } from '@auth0/auth0-react'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { memePath, saveMeme } from '../api/saved'
+import type { ApiProblem, SaveRequest } from '../api/saved'
 import { useApiVersion } from '../api/useApiVersion'
+import { useSignIn } from '../auth/actions'
 import { creditLine, useSource } from '../api/sources'
 import type { SourceView } from '../api/sources'
 import type { AddedBubble, LetteredArea, PreparedArea } from '../render/protocol'
@@ -9,13 +13,18 @@ import { EmptyState } from '../shell/EmptyState'
 import { usePageTitle } from '../shell/usePageTitle'
 import { AddBar, AddedFields } from './builder/AddedFields'
 import { AddedOverlay } from './builder/AddedOverlay'
-import { addedReducer, initAdded, toRenderer } from './builder/added'
+import { addedReducer, initAdded, toRenderer, withBubbles } from './builder/added'
 import type { Preset } from './builder/added'
+import { clearDraft, stashDraft } from './builder/draft'
 import { LetterQueue } from './builder/letterQueue'
+import { useSeed } from './builder/remix'
+import type { Seed } from './builder/remix'
 
 export function Builder() {
   usePageTitle('Make')
   const { id = '' } = useParams()
+  const [params] = useSearchParams()
+  const from = params.get('from')
   const source = useSource(id)
   const version = useApiVersion()
 
@@ -39,7 +48,20 @@ export function Builder() {
   if (source.status === 'loading' || version.status === 'loading') {
     return <p className="status">Loading panel…</p>
   }
-  return <Editor key={source.source.id} source={source.source} renderVersion={version.info.render} />
+  return <Seeded key={`${source.source.id}|${from ?? ''}`} source={source.source} from={from} renderVersion={version.info.render} />
+}
+
+/** Waits for the starting point (a kept draft or a remixed meme), then opens the editor. */
+function Seeded({ source, from, renderVersion }: { source: SourceView; from: string | null; renderVersion: string }) {
+  const seed = useSeed(source, from)
+  if (seed.status === 'loading') {
+    return (
+      <p className="status" role="status">
+        Loading meme…
+      </p>
+    )
+  }
+  return <Editor source={source} from={from} renderVersion={renderVersion} seed={seed.seed} notice={seed.notice} />
 }
 
 type Phase = { kind: 'preparing' } | { kind: 'ready' } | { kind: 'failed'; message: string }
@@ -64,7 +86,36 @@ function sameText(a: Snapshot | null, b: Snapshot): boolean {
   return a.texts.every((t, i) => t === b.texts[i]) && a.added.every((x, i) => x.text === b.added[i]?.text)
 }
 
-function Editor({ source, renderVersion }: { source: SourceView; renderVersion: string }) {
+const SAVE_MESSAGES: Record<string, string> = {
+  save_quota: 'You have saved as many memes as one day allows. Try again tomorrow.',
+  save_in_flight: 'Another save is still running. Wait a moment, then save again.',
+  busy: 'The server is busy. Try again in a moment.',
+  empty: 'Type a line or add a bubble first.',
+  text_too_long: 'A line is too long. Shorten it, then save again.',
+  bad_added: 'An added bubble is not valid. Move or resize it, then save again.',
+  bad_version: 'This page is out of date. Reload it, then save again.',
+  bad_areas: 'This panel changed. Reload the page, then save again.',
+}
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })
+
+interface EditorProps {
+  source: SourceView
+  /** The ?from the page was opened with. */
+  from: string | null
+  renderVersion: string
+  seed: Seed | null
+  notice: string | null
+}
+
+function Editor({ source, from, renderVersion, seed, notice }: EditorProps) {
+  const { isAuthenticated, isLoading: authLoading } = useAuth0()
+  const signIn = useSignIn()
+  const navigate = useNavigate()
+  const location = useLocation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const fieldRefs = useRef<(HTMLTextAreaElement | null)[]>([])
   const addedFieldRefs = useRef(new Map<number, HTMLTextAreaElement>())
@@ -81,8 +132,23 @@ function Editor({ source, renderVersion }: { source: SourceView; renderVersion: 
 
   const [phase, setPhase] = useState<Phase>({ kind: 'preparing' })
   const [boxes, setBoxes] = useState<PreparedArea[]>([])
-  const [texts, setTexts] = useState<string[]>(() => areas.map(() => ''))
-  const [added, dispatch] = useReducer(addedReducer, { w: source.width, h: source.height }, initAdded)
+  const [texts, setTexts] = useState<string[]>(() => areas.map((_, i) => seed?.texts[i] ?? ''))
+  const [added, dispatch] = useReducer(
+    addedReducer,
+    { w: source.width, h: source.height },
+    (size: { w: number; h: number }) => withBubbles(initAdded(size), seed?.added ?? []),
+  )
+  // The meme this one remixes; dropped when the server says it is gone.
+  const [parentId, setParentId] = useState<string | null>(seed?.parentId ?? null)
+  const [saving, setSaving] = useState(false)
+  // Set when the draft could not be kept for sign-in; the content it was for.
+  const [unkept, setUnkept] = useState<Snapshot | null>(null)
+  // A refusal belongs to the content it was made for; an edit hides it.
+  const [refusal, setRefusal] = useState<{ snap: Snapshot; message: string } | null>(null)
+  const alive = useRef(true)
+  // Focus that waits for the fields to unlock once a refused save settles.
+  const afterSave = useRef<(() => void) | null>(null)
+  const saveKey = useRef<{ snap: Snapshot; parentId: string | null; key: string } | null>(null)
   // What the canvas shows; Download waits until it is the current state.
   const [shown, setShown] = useState<Shown | null>(null)
   const [active, setActive] = useState<number | null>(null)
@@ -91,6 +157,19 @@ function Editor({ source, renderVersion }: { source: SourceView; renderVersion: 
     () => ({ texts, added: toRenderer(added.bubbles), ids: added.bubbles.map((b) => b.id) }),
     [texts, added.bubbles],
   )
+
+  // A kept draft is spent once the content changes; a save clears it too.
+  const startSnap = useRef(snap)
+  useEffect(() => {
+    if (snap !== startSnap.current) clearDraft(source.id, from)
+  }, [snap, source.id, from])
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   // Load the image, start the renderer, clear the balloons once.
   useEffect(() => {
@@ -228,6 +307,90 @@ function Editor({ source, renderVersion }: { source: SourceView; renderVersion: 
     }, 'image/png')
   }
 
+  // The fields are disabled while a save runs; focus moves once they are enabled again.
+  useEffect(() => {
+    if (saving) return
+    afterSave.current?.()
+    afterSave.current = null
+  }, [saving])
+
+  const shownRefusal = refusal?.snap === snap ? refusal.message : null
+
+  /** Words for a refusal, and focus on the field it names. */
+  function refuse(problem: ApiProblem) {
+    let message = problem.code ? SAVE_MESSAGES[problem.code] : undefined
+    if (problem.code === 'text_overflow') {
+      const at = problem.area ?? -1
+      if (at >= 0 && at < areas.length) {
+        message = `Bubble ${String(at + 1)} is full. Shorten its line, then save again.`
+        afterSave.current = () => fieldRefs.current[at]?.focus()
+      } else if (at >= areas.length && at - areas.length < snap.ids.length) {
+        const n = at - areas.length
+        message = `Added bubble ${String(n + 1)} is full. Shorten its line or make it larger, then save again.`
+        const id = snap.ids[n]
+        afterSave.current = () => {
+          if (id !== undefined) addedFieldRefs.current.get(id)?.focus()
+        }
+      } else {
+        message = 'A bubble is full. Shorten its line, then save again.'
+      }
+    } else if (problem.code === 'bad_parent') {
+      message = 'The meme you are remixing is no longer available. Save again to post this as a new meme.'
+      setParentId(null)
+    } else if (problem.status === 401) {
+      message = 'Your session ended. Sign in again, then save.'
+    } else if (problem.status === 0) {
+      message = 'The meme could not be saved. Check your connection and try again.'
+    }
+    setRefusal({ snap, message: message ?? problem.detail ?? 'The meme could not be saved. Try again.' })
+  }
+
+  function startSignIn() {
+    signIn(location.pathname + location.search).catch(() => {
+      setRefusal({ snap, message: 'Sign-in did not start. Try again.' })
+    })
+  }
+
+  async function save() {
+    if (saving) return
+    if (!isAuthenticated) {
+      // The draft rides through sign-in in this tab and is restored on return.
+      // If the browser will not keep it, ask before leaving: sign-in would lose the work.
+      if (!stashDraft(source.id, { texts, added: added.bubbles, parentId, from })) {
+        setUnkept(snap)
+        return
+      }
+      startSignIn()
+      return
+    }
+    // One key per draft state, so a retry of the same content cannot save twice.
+    if (saveKey.current?.snap !== snap || saveKey.current.parentId !== parentId) {
+      saveKey.current = { snap, parentId, key: crypto.randomUUID() }
+    }
+    const body: SaveRequest = {
+      source_id: source.id,
+      content: { version: 2, areas: areas.map((a, i) => ({ area_id: a.id, text: snap.texts[i] ?? '' })), added: snap.added },
+      idempotency_key: saveKey.current.key,
+      ...(parentId ? { parent_id: parentId } : {}),
+    }
+    setSaving(true)
+    setRefusal(null)
+    let out = await saveMeme(body)
+    if (!out.ok && out.problem.code === 'busy') {
+      await wait((out.problem.retryAfter ?? 2) * 1000)
+      if (!alive.current) return
+      out = await saveMeme(body)
+    }
+    if (!alive.current) return
+    setSaving(false)
+    if (out.ok) {
+      clearDraft(source.id, from)
+      void navigate(memePath(out.data.id), { state: { share: true } })
+      return
+    }
+    refuse(out.problem)
+  }
+
   return (
     <div
       className="builder"
@@ -238,6 +401,7 @@ function Editor({ source, renderVersion }: { source: SourceView; renderVersion: 
       <div className="builder-panel">
         <div
           className="builder-stage"
+          inert={saving}
           style={{ aspectRatio: `${source.width} / ${source.height}`, ['--ratio' as string]: source.width / source.height }}
           onPointerDown={(e) => {
             // A press on the bare panel clears the selection.
@@ -285,62 +449,102 @@ function Editor({ source, renderVersion }: { source: SourceView; renderVersion: 
       </div>
 
       <div className="builder-side">
+        {notice && (
+          <p className="field-note" role="status">
+            {notice}
+          </p>
+        )}
         {phase.kind === 'failed' && (
           <p className="form-error" role="alert">
             {phase.message}
           </p>
         )}
-        <AddBar count={added.bubbles.length} disabled={!ready} onAdd={addBubble} firstRef={addFirstRef} />
-        <ol className="bubble-fields">
-          {areas.map((a, i) => (
-            <li key={a.id}>
-              <label htmlFor={`bubble-${i}`}>Bubble {i + 1}</label>
-              <textarea
-                id={`bubble-${i}`}
-                ref={(el) => {
-                  fieldRefs.current[i] = el
-                }}
-                rows={2}
-                maxLength={2000}
-                value={texts[i] ?? ''}
-                disabled={!usable[i]}
-                placeholder={usable[i] ? 'Type a line' : undefined}
-                onFocus={() => {
-                  setActive(i)
-                  dispatch({ type: 'select', id: null })
-                }}
-                onBlur={() => {
-                  setActive((cur) => (cur === i ? null : cur))
-                }}
-                onChange={(e) => {
-                  const v = e.target.value
-                  setTexts((cur) => cur.map((t, j) => (j === i ? v : t)))
-                }}
-              />
-              {shown?.areas[i]?.overflow && <p className="field-note">This bubble is full.</p>}
-            </li>
-          ))}
-        </ol>
-        <AddedFields
-          bubbles={added.bubbles}
-          selected={added.selected}
-          resultFor={addedResult}
-          dispatch={dispatch}
-          onRemove={removeBubble}
-          fieldRefs={addedFieldRefs}
-          onFieldFocus={(id) => {
-            dispatch({ type: 'select', id })
-          }}
-        />
+        {/* Nothing here changes while a save runs, so the saved content is what is on screen. */}
+        <fieldset className="builder-fields" disabled={saving}>
+          <AddBar count={added.bubbles.length} disabled={!ready} onAdd={addBubble} firstRef={addFirstRef} />
+          <ol className="bubble-fields">
+            {areas.map((a, i) => (
+              <li key={a.id}>
+                <label htmlFor={`bubble-${i}`}>Bubble {i + 1}</label>
+                <textarea
+                  id={`bubble-${i}`}
+                  ref={(el) => {
+                    fieldRefs.current[i] = el
+                  }}
+                  rows={2}
+                  maxLength={2000}
+                  value={texts[i] ?? ''}
+                  disabled={!usable[i]}
+                  placeholder={usable[i] ? 'Type a line' : undefined}
+                  onFocus={() => {
+                    setActive(i)
+                    dispatch({ type: 'select', id: null })
+                  }}
+                  onBlur={() => {
+                    setActive((cur) => (cur === i ? null : cur))
+                  }}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setTexts((cur) => cur.map((t, j) => (j === i ? v : t)))
+                  }}
+                />
+                {shown?.areas[i]?.overflow && <p className="field-note">This bubble is full.</p>}
+              </li>
+            ))}
+          </ol>
+          <AddedFields
+            bubbles={added.bubbles}
+            selected={added.selected}
+            resultFor={addedResult}
+            dispatch={dispatch}
+            onRemove={removeBubble}
+            fieldRefs={addedFieldRefs}
+            onFieldFocus={(id) => {
+              dispatch({ type: 'select', id })
+            }}
+          />
+        </fieldset>
         <div className="builder-actions">
-          <button type="button" className="button button-primary" onClick={download} disabled={!hasText || !current || !ready}>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={() => {
+              void save()
+            }}
+            disabled={!hasText || !ready || saving || authLoading}
+          >
+            {saving ? 'Saving' : 'Save and share'}
+          </button>
+          <button type="button" className="button" onClick={download} disabled={!hasText || !current || !ready}>
             Download
           </button>
-          <button type="button" className="button" disabled title="Posting opens with sign-in.">
-            Post
-          </button>
         </div>
-        <p className="field-note">Posting opens with sign-in. Download keeps a copy for now.</p>
+        {saving && (
+          <p className="field-note" role="status">
+            Saving your meme
+          </p>
+        )}
+        {unkept === snap && (
+          <div className="confirm" role="alert">
+            <p>This browser cannot keep your draft through sign-in, so it would be lost. Download a copy first, or sign in anyway.</p>
+            <div className="form-actions">
+              <button type="button" className="button" onClick={download} disabled={!current || !ready}>
+                Download a copy
+              </button>
+              <button type="button" className="button" onClick={startSignIn}>
+                Sign in anyway
+              </button>
+            </div>
+          </div>
+        )}
+        {shownRefusal && (
+          <p className="form-error" role="alert">
+            {shownRefusal}
+          </p>
+        )}
+        {!isAuthenticated && !authLoading && (
+          <p className="field-note">Sign in to save and share. Download needs no account.</p>
+        )}
       </div>
     </div>
   )

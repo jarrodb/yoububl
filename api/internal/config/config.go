@@ -22,13 +22,15 @@ const EnvLogLevel = Prefix + "LOG_LEVEL"
 const DefaultHTTPAddr = ":8080"
 
 // Config holds the settings `serve`, `work` and `migrate` read. Only
-// DatabaseURL is required by Load; `serve` also requires Auth (Auth.Require).
+// DatabaseURL is required by Load; `serve` also requires Auth (Auth.Require)
+// and Share (Share.Require).
 type Config struct {
 	DatabaseURL string
 	HTTPAddr    string
 	LogLevel    string
 	Auth        Auth
 	S3          S3
+	Share       Share
 	// WasmDir holds the renderer's WebAssembly build the API serves to
 	// browsers (render.wasm, wasm_exec.js). The image sets it; empty
 	// serves neither.
@@ -51,6 +53,28 @@ func (a Auth) Require() error {
 	}
 	if a.Audience == "" {
 		errs = append(errs, fmt.Errorf("%sAUTH_AUDIENCE is required", Prefix))
+	}
+	return errors.Join(errs...)
+}
+
+// Share is what the share page (/m/{id}) needs.
+type Share struct {
+	// WebOrigin is where the API fetches the web app's index.html from; in
+	// the cluster the web service, not the public host.
+	WebOrigin string
+	// PublicURL is the site's public origin: the base of the absolute URLs in
+	// a share page's Open Graph tags.
+	PublicURL string
+}
+
+// Require reports an unset web origin or public URL. `serve` calls it.
+func (s Share) Require() error {
+	var errs []error
+	if s.WebOrigin == "" {
+		errs = append(errs, fmt.Errorf("%sWEB_ORIGIN is required", Prefix))
+	}
+	if s.PublicURL == "" {
+		errs = append(errs, fmt.Errorf("%sPUBLIC_URL is required", Prefix))
 	}
 	return errors.Join(errs...)
 }
@@ -88,6 +112,7 @@ func Load(getenv Getenv) (*Config, error) {
 		LogLevel:    get("LOG_LEVEL"),
 		Auth:        Auth{Issuer: get("AUTH_ISSUER"), Audience: get("AUTH_AUDIENCE")},
 		S3:          S3{Bucket: get("S3_BUCKET"), Endpoint: get("S3_ENDPOINT")},
+		Share:       Share{WebOrigin: strings.TrimRight(get("WEB_ORIGIN"), "/"), PublicURL: strings.TrimRight(get("PUBLIC_URL"), "/")},
 		WasmDir:     get("WASM_DIR"),
 	}
 
@@ -104,6 +129,8 @@ func Load(getenv Getenv) (*Config, error) {
 	for _, u := range []struct{ name, val string }{
 		{"AUTH_ISSUER", c.Auth.Issuer},
 		{"S3_ENDPOINT", c.S3.Endpoint},
+		{"WEB_ORIGIN", c.Share.WebOrigin},
+		{"PUBLIC_URL", c.Share.PublicURL},
 	} {
 		if err := absoluteURL(u.val); err != nil {
 			errs = append(errs, fmt.Errorf("%s%s: %w", Prefix, u.name, err))

@@ -81,6 +81,18 @@ func TestServeNeedsAuth(t *testing.T) {
 	assert.ErrorContains(t, err, "YOUBUBL_AUTH_AUDIENCE is required")
 }
 
+func TestServeNeedsShareURLs(t *testing.T) {
+	t.Setenv("YOUBUBL_DATABASE_URL", "postgres://unused@localhost/unused")
+	t.Setenv("YOUBUBL_AUTH_ISSUER", "https://auth.yoububl.test/")
+	t.Setenv("YOUBUBL_AUTH_AUDIENCE", "https://yoububl.test/api")
+	t.Setenv("YOUBUBL_WEB_ORIGIN", "")
+	t.Setenv("YOUBUBL_PUBLIC_URL", "")
+
+	_, err := execute(t, "serve")
+	assert.ErrorContains(t, err, "YOUBUBL_WEB_ORIGIN is required")
+	assert.ErrorContains(t, err, "YOUBUBL_PUBLIC_URL is required")
+}
+
 func TestBadLogLevel(t *testing.T) {
 	t.Setenv("YOUBUBL_LOG_LEVEL", "loud")
 
@@ -112,6 +124,8 @@ func TestWorkRefusesAheadDatabase(t *testing.T) {
 	t.Setenv("YOUBUBL_DATABASE_URL", url)
 	t.Setenv("YOUBUBL_AUTH_ISSUER", "https://auth.yoububl.test/")
 	t.Setenv("YOUBUBL_AUTH_AUDIENCE", "https://yoububl.test/api")
+	t.Setenv("YOUBUBL_WEB_ORIGIN", "http://web:8080")
+	t.Setenv("YOUBUBL_PUBLIC_URL", "https://yoububl.test")
 
 	pool, err := db.New(context.Background(), url)
 	require.NoError(t, err)

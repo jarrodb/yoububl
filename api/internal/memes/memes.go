@@ -1,5 +1,6 @@
 // Package memes reads and writes memes: a source, one text per area, and the
-// renderer version that drew the stored image.
+// renderer version that drew the stored image. A saved meme belongs to its
+// author and has a link; the memes with featured_at set are Funnies.
 package memes
 
 import (
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,11 +20,60 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/render"
 )
 
-// ErrNotFound is a meme that does not exist or is not published.
-var ErrNotFound = errors.New("meme not found")
+// Statuses of a meme.
+const (
+	StatusPublished = "published"
+	StatusHidden    = "hidden"
+	StatusRemoved   = "removed"
+)
 
-// ErrBadCursor is a cursor this package did not issue.
-var ErrBadCursor = errors.New("bad cursor")
+// Limits on saving and reporting.
+const (
+	// SaveQuota is how many memes a user may save per SaveWindow.
+	SaveQuota  = 200
+	SaveWindow = 24 * time.Hour
+	// ReportThreshold is the summed weight of open reports that hides a meme.
+	ReportThreshold = 3
+	// ModeratorWeight is the weight of a moderator's or admin's report.
+	ModeratorWeight = 3
+	// MinReporterAge is how old an account must be to report.
+	MinReporterAge = 24 * time.Hour
+	// HiddenByReports is the hidden_reason of a meme the reports hid.
+	HiddenByReports = "reports"
+)
+
+var reportReasons = []string{"hateful", "sexual", "harassment", "spam", "other"}
+
+// ValidReason reports whether r is a reason a report may give.
+func ValidReason(r string) bool { return slices.Contains(reportReasons, r) }
+
+// MaxNote is the longest report note, in characters.
+const MaxNote = 500
+
+var (
+	// ErrNotFound is a meme that does not exist or that the caller may not see.
+	ErrNotFound = errors.New("meme not found")
+	// ErrBadCursor is a cursor this package did not issue.
+	ErrBadCursor = errors.New("bad cursor")
+	// ErrQuota is a user at SaveQuota saves in the last SaveWindow.
+	ErrQuota = errors.New("save quota reached")
+	// ErrBadParent is a parent meme that is gone or that the author may not view.
+	ErrBadParent = errors.New("parent meme not viewable")
+	// ErrCommitted wraps an error from Create that came after its transaction
+	// committed: the meme exists, so the caller must keep what the meme uses.
+	ErrCommitted = errors.New("meme saved, then failed")
+	// ErrAuthorGone is a save by a user whose account was deleted meanwhile.
+	ErrAuthorGone = errors.New("author no longer exists")
+	// ErrOwnMeme is a report of the reporter's own meme.
+	ErrOwnMeme = errors.New("cannot report your own meme")
+	// ErrAccountTooNew is a report from an account younger than MinReporterAge.
+	ErrAccountTooNew = errors.New("account too new to report")
+	// ErrAlreadyReported is a second report of one meme by one user.
+	ErrAlreadyReported = errors.New("meme already reported")
+	// ErrBadReport is a report with an unknown reason, a missing note for
+	// other, or a note over MaxNote characters.
+	ErrBadReport = errors.New("bad report")
+)
 
 // ContentVersion is the schema version of Content. Version 2 added Added;
 // version 1 content has none and reads the same.
@@ -42,7 +93,7 @@ type AreaText struct {
 	Text   string    `json:"text"`
 }
 
-// Meme is a published meme with its source's credit.
+// Meme is a meme with its source's credit.
 type Meme struct {
 	ID          uuid.UUID
 	ShortID     string
@@ -50,7 +101,29 @@ type Meme struct {
 	Height      int
 	ImageKey    string
 	PublishedAt time.Time
-	Source      SourceRef
+	// FeaturedAt is when the meme joined Funnies; nil for a meme only its
+	// link shows.
+	FeaturedAt *time.Time
+	Source     SourceRef
+}
+
+// Detail is a meme with its content and standing, for its page and its
+// author's list.
+type Detail struct {
+	Meme
+	Content Content
+	// AuthorID is nil only for a meme whose author has gone.
+	AuthorID     *uuid.UUID
+	AuthorHandle *string
+	// ParentShortID is the meme this one remixes, when it still exists.
+	ParentShortID *string
+	Status        string
+	HiddenReason  *string
+	CreatedAt     time.Time
+	// Available is whether anyone can see the meme and its image: it is
+	// published, has an image, and its panel is still approved. An author
+	// still reads a meme that is not.
+	Available bool
 }
 
 // SourceRef is the credit and link a meme carries from its source.
@@ -62,13 +135,20 @@ type SourceRef struct {
 	SourceURL string
 }
 
-// Repo is the memes table.
+// Repo is the memes and reports tables.
 type Repo struct {
 	pool *pgxpool.Pool
+	now  func() time.Time
 }
 
 // New wraps pool.
-func New(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool} }
+func New(pool *pgxpool.Pool) *Repo { return &Repo{pool: pool, now: time.Now} }
+
+// WithClock returns a Repo that reads the time from now: the save quota,
+// new memes' timestamps and the reporter's account age follow it. For tests.
+func (r *Repo) WithClock(now func() time.Time) *Repo {
+	return &Repo{pool: r.pool, now: now}
+}
 
 // Page is one page of List.
 type Page struct {
@@ -76,7 +156,11 @@ type Page struct {
 	Next  string
 }
 
-// List returns published memes with a stored image, newest first.
+// funnies is the filter of Funnies: featured, published, with an image, from
+// an approved panel.
+const funnies = `m.status = 'published' AND m.featured_at IS NOT NULL AND m.image_key IS NOT NULL AND s.status = 'approved'`
+
+// List returns Funnies, the featured memes, newest featured first.
 func (r *Repo) List(ctx context.Context, cursor string, limit int) (Page, error) {
 	after, id, err := decodeCursor(cursor)
 	if err != nil {
@@ -85,9 +169,9 @@ func (r *Repo) List(ctx context.Context, cursor string, limit int) (Page, error)
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+memeColumns+`
 		FROM memes m JOIN sources s ON s.id = m.source_id
-		WHERE m.status = 'published' AND m.image_key IS NOT NULL AND s.status = 'approved'
-		  AND ($1::timestamptz IS NULL OR (m.published_at, m.id) < ($1, $2))
-		ORDER BY m.published_at DESC, m.id DESC
+		WHERE `+funnies+`
+		  AND ($1::timestamptz IS NULL OR (m.featured_at, m.id) < ($1, $2))
+		ORDER BY m.featured_at DESC, m.id DESC
 		LIMIT $3`, after, id, limit+1)
 	if err != nil {
 		return Page{}, fmt.Errorf("list memes: %w", err)
@@ -100,7 +184,7 @@ func (r *Repo) List(ctx context.Context, cursor string, limit int) (Page, error)
 	if len(items) > limit {
 		items = items[:limit]
 		last := items[len(items)-1]
-		page.Next = encodeCursor(last.PublishedAt, last.ID)
+		page.Next = encodeCursor(*last.FeaturedAt, last.ID)
 	}
 	page.Items = items
 	return page, nil
@@ -108,13 +192,14 @@ func (r *Repo) List(ctx context.Context, cursor string, limit int) (Page, error)
 
 // mixScore is a meme's place in the Mix feed: a pseudo-random value in
 // [0, 1) keyed by the visit's seed and the meme, plus up to recencyBonus for
-// a meme published in the last few weeks (decaying with a two-week time
+// a meme featured in the last few weeks (decaying with a two-week time
 // constant, measured from a reference time, $5). The first page takes the
-// newest meme's publish time as the reference and the cursor carries it, so
-// a meme published or hidden mid-scroll cannot shift the scores of the rest. Random so Funnies is different on each visit; the bonus keeps
-// new memes near the top.
+// newest meme's featured time as the reference and the cursor carries it, so
+// a meme featured or hidden mid-scroll cannot shift the scores of the rest.
+// Random so Funnies is different on each visit; the bonus keeps new memes
+// near the top.
 const mixScore = `(('x' || substr(md5($1::bigint::text || m.id::text), 1, 8))::bit(32)::bigint / 4294967296.0
-	+ 0.6 * exp(-greatest(0, extract(epoch FROM ($5::timestamptz - m.published_at))) / 1209600.0))`
+	+ 0.6 * exp(-greatest(0, extract(epoch FROM ($5::timestamptz - m.featured_at))) / 1209600.0))`
 
 // ListMix returns published memes in the Mix order for seed, a page at a
 // time. The same seed gives the same order.
@@ -134,7 +219,7 @@ func (r *Repo) ListMix(ctx context.Context, seed int64, cursor string, limit int
 		after, afterID, ref = &c.Score, c.ID, c.Ref
 	} else {
 		var newest *time.Time
-		if err := r.pool.QueryRow(ctx, `SELECT max(published_at) FROM memes WHERE status = 'published'`).Scan(&newest); err != nil {
+		if err := r.pool.QueryRow(ctx, `SELECT max(featured_at) FROM memes WHERE status = 'published'`).Scan(&newest); err != nil {
 			return Page{}, fmt.Errorf("list memes mix: %w", err)
 		}
 		ref = time.Now()
@@ -146,7 +231,7 @@ func (r *Repo) ListMix(ctx context.Context, seed int64, cursor string, limit int
 		SELECT * FROM (
 			SELECT `+memeColumns+`, `+mixScore+` AS score
 			FROM memes m JOIN sources s ON s.id = m.source_id
-			WHERE m.status = 'published' AND m.image_key IS NOT NULL AND s.status = 'approved'
+			WHERE `+funnies+`
 		) q
 		WHERE $2::float8 IS NULL OR (q.score, q.id) < ($2, $3)
 		ORDER BY q.score DESC, q.id DESC
@@ -160,7 +245,7 @@ func (r *Repo) ListMix(ctx context.Context, seed int64, cursor string, limit int
 	for rows.Next() {
 		var m Meme
 		var score float64
-		if err := rows.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt,
+		if err := rows.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt, &m.FeaturedAt,
 			&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &score); err != nil {
 			return Page{}, fmt.Errorf("list memes mix: %w", err)
 		}
@@ -186,7 +271,8 @@ type mixCursor struct {
 	Ref   time.Time `json:"r"` // the recency reference of the first page
 }
 
-// Get returns one published meme by short ID.
+// Get returns one published meme by short ID, as anyone may see it: with a
+// stored image and an approved source, featured or not.
 func (r *Repo) Get(ctx context.Context, shortID string) (Meme, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+memeColumns+`
@@ -215,8 +301,9 @@ type Seed struct {
 	Width, Height int
 }
 
-// UpsertSeed writes a seed meme as published, keyed by Ref. A re-import
-// updates its content and image and keeps its short ID and publish time.
+// UpsertSeed writes a seed meme as published and featured, keyed by Ref, and
+// owned by the system user. A re-import updates its content and image and
+// keeps its short ID, publish time and first featured time.
 func (r *Repo) UpsertSeed(ctx context.Context, s Seed) (string, error) {
 	content, err := json.Marshal(s.Content)
 	if err != nil {
@@ -224,12 +311,16 @@ func (r *Repo) UpsertSeed(ctx context.Context, s Seed) (string, error) {
 	}
 	var short string
 	err = r.pool.QueryRow(ctx, `
-		INSERT INTO memes (source_id, content, render_version, image_key, width, height, status, seed_ref, published_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 'published', $7, now())
+		INSERT INTO memes (source_id, content, render_version, image_key, width, height, status, seed_ref, published_at,
+		                   author_id, featured_at)
+		VALUES ($1, $2, $3, $4, $5, $6, 'published', $7, now(),
+		        (SELECT id FROM users WHERE issuer = 'yoububl' AND subject = 'system'), now())
 		ON CONFLICT (seed_ref) DO UPDATE SET
 		    source_id = EXCLUDED.source_id, content = EXCLUDED.content,
 		    render_version = EXCLUDED.render_version, image_key = EXCLUDED.image_key,
-		    width = EXCLUDED.width, height = EXCLUDED.height, updated_at = now()
+		    width = EXCLUDED.width, height = EXCLUDED.height,
+		    author_id = EXCLUDED.author_id, featured_at = coalesce(memes.featured_at, EXCLUDED.featured_at),
+		    updated_at = now()
 		RETURNING short_id`,
 		s.SourceID, content, s.RenderVersion, s.ImageKey, s.Width, s.Height, s.Ref).Scan(&short)
 	if err != nil {
@@ -249,12 +340,12 @@ func (r *Repo) PruneSeeds(ctx context.Context, keep []string) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-const memeColumns = `m.id, m.short_id, m.width, m.height, m.image_key, m.published_at,
+const memeColumns = `m.id, m.short_id, m.width, m.height, m.image_key, m.published_at, m.featured_at,
 	s.short_id, s.title, s.artist, s.circa_year, s.source_url`
 
 func scanMeme(row pgx.CollectableRow) (Meme, error) {
 	var m Meme
-	err := row.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt,
+	err := row.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt, &m.FeaturedAt,
 		&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL)
 	return m, err
 }

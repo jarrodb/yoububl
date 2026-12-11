@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,6 +59,14 @@ func (f fakeSources) Keys(_ context.Context, id string) (sources.Keys, error) {
 }
 
 type fakeObjects map[string]string
+
+func (f fakeObjects) Put(context.Context, string, string, io.Reader, int64) error {
+	return errors.New("fakeObjects is read-only")
+}
+
+func (f fakeObjects) Delete(context.Context, ...string) error {
+	return errors.New("fakeObjects is read-only")
+}
 
 func (f fakeObjects) Get(_ context.Context, key string) (*storage.Object, error) {
 	body, ok := f[key]

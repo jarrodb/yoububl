@@ -66,6 +66,15 @@ spec:
   egress:
     {{- include "yoububl.egressDNS" . | nindent 4 }}
     {{- include "yoububl.egressPostgres" . | nindent 4 }}
+    # The share page reads the web app's index.html.
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: web
+            app.kubernetes.io/instance: {{ .Release.Name }}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     {{- toYaml .Values.networkPolicy.apiEgress | nindent 4 }}
 ---
 apiVersion: cilium.io/v2
@@ -117,6 +126,15 @@ spec:
             - port: "8080"
               protocol: TCP
     {{- end }}
+    # The api fetches index.html for the share page.
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: api
+            app.kubernetes.io/instance: {{ .Release.Name }}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     {{- if not (or $gateway $tunnel) }}
     - fromEntities:
         - host

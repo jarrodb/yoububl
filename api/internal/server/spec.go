@@ -87,27 +87,96 @@ func (h *handlers) spec() apispec.Spec {
 
 		apispec.Query(apispec.Op{
 			ID: "listMemes", Method: http.MethodGet, Path: "/api/v1/memes", Tag: "memes",
-			Summary:     "List memes",
-			Description: "Published memes newest first (Funnies New), in cursor pages.",
+			Summary:     "List Funnies",
+			Description: "The featured memes, newest featured first or shuffled (order=mix), in cursor pages. A meme only its link shows is not listed.",
 			Returns:     "One page of memes.",
 			Responses:   []apispec.Response{badRequest},
 		}, http.StatusOK, h.listMemes),
 
+		apispec.Body(apispec.Op{
+			ID: "createMeme", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/memes", Tag: "memes", Bearer: true,
+			Summary: "Save a meme",
+			Description: "Renders the meme on the server and stores it under a link anyone can open. " +
+				"Saving a draft again with the same idempotency_key returns the meme the first save made. " +
+				"A caller may save 200 memes per rolling 24 hours, one at a time. " +
+				"Checks run in order: panel, version, balloons, text length, added bubbles, empty, parent, quota, then the render.",
+			Returns: "The meme was saved.",
+			Responses: []apispec.Response{
+				{Status: http.StatusOK, Description: "The idempotency key was used before: the meme it made.", Body: MemeDetail{}},
+				badRequest, unauthorized, suspended,
+				{
+					Status: http.StatusNotFound, Description: "No such panel, or it is not public (not_found).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				{
+					Status: http.StatusUnprocessableEntity,
+					Description: "The meme breaks a rule: bad_version, bad_areas, text_too_long, bad_added, empty, bad_parent, " +
+						"or text_overflow, which carries area, the 0-based index of the bubble whose text does not fit " +
+						"(the panel's balloons first, then the added bubbles).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				{
+					Status:      http.StatusTooManyRequests,
+					Description: "The caller is over the quota (save_quota) or has a save running (save_in_flight).",
+					Body:        problem.Problem{}, ContentType: problem.ContentType,
+				},
+				{
+					Status: http.StatusServiceUnavailable, Description: "The server is lettering other memes (busy); the Retry-After header says when to try again.",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusCreated, h.createMeme),
+
 		apispec.Path(apispec.Op{
-			ID: "getMeme", Method: http.MethodGet, Path: "/api/v1/memes/{id}", Tag: "memes",
+			ID: "getMeme", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/memes/{id}", Tag: "memes", Bearer: true,
 			Summary:     "Get a meme",
-			Description: "One published meme and the panel it was made from.",
+			Description: "A meme with its content and the panel it was made from. Anyone can read a published meme; a hidden or removed one answers 404 to everyone but its author, who sees its status and reason. The answer depends on the caller, so it is not cached (Cache-Control: no-store).",
 			Returns:     "The meme.",
 			Responses:   []apispec.Response{badRequest, memeNotFound},
 		}, http.StatusOK, h.getMeme),
 
+		apispec.Path(apispec.Op{
+			ID: "deleteMeme", Method: http.MethodDelete, Path: "/api/v1/memes/{id}", Tag: "memes", Bearer: true,
+			Summary:     "Delete a meme",
+			Description: "Deletes the caller's meme in any status, with its reports and stored images. Its link answers 404 afterwards. A suspended user may delete.",
+			Returns:     "The meme is gone.",
+			Responses:   []apispec.Response{badRequest, unauthorized, memeNotFound},
+		}, http.StatusNoContent, h.deleteMeme),
+
+		apispec.PathBody(apispec.Op{
+			ID: "reportMeme", Method: http.MethodPost, Path: "/api/v1/memes/{id}/reports", Tag: "memes", Bearer: true,
+			Summary: "Report a meme",
+			Description: "Reports a meme the caller can view and did not make. Reports from accounts under 24 hours old are refused. " +
+				"Open reports weigh 1 each, or 3 for a moderator or admin; at 3 the meme is hidden.",
+			Returns: "The report was recorded.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized, suspended,
+				{
+					Status: http.StatusForbidden, Description: "The account is suspended (suspended) or under 24 hours old (account_too_new).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				memeNotFound,
+				{
+					Status: http.StatusConflict, Description: "The caller reported this meme before (already_reported).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				{
+					Status:      http.StatusUnprocessableEntity,
+					Description: "The meme is the caller's own (own_meme), or a note is missing for other (note_required) or over 500 characters (note_too_long).",
+					Body:        problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusNoContent, h.reportMeme),
+
 		apispec.PathQuery(apispec.Op{
 			ID: "getMemeImage", Method: http.MethodGet, Path: "/api/v1/memes/{id}/image", Tag: "memes",
-			Summary:     "Meme image",
-			Description: "The rendered PNG. The URL in a meme carries its content version (v) and is cached as immutable; an old version answers 404.",
-			Returns:     "The image.",
-			BlobType:    "image/png",
-			Responses:   []apispec.Response{badRequest, memeNotFound},
+			Summary: "Meme image",
+			Description: "The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. " +
+				"A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. " +
+				"A hidden or removed meme's image answers 404 to everyone.",
+			Returns:   "The PNG, or the JPEG when w is set.",
+			BlobType:  "image/png",
+			Responses: []apispec.Response{badRequest, memeNotFound, {Status: http.StatusOK, Description: "The PNG, or the JPEG when w is set.", Body: apispec.Binary{}, ContentType: "image/jpeg"}},
 		}, http.StatusOK, h.getMemeImage),
 
 		apispec.Path(apispec.Op{
@@ -146,15 +215,27 @@ func (h *handlers) spec() apispec.Spec {
 			},
 		}, http.StatusOK, h.setMyHandle),
 
+		apispec.Query(apispec.Op{
+			ID: "listMyMemes", CacheControl: noStore, Method: http.MethodGet, Path: mePath + "/memes", Tag: "me", Bearer: true,
+			Summary:     "The caller's memes",
+			Description: "Every meme the caller saved, newest first, in every status, in cursor pages.",
+			Returns:     "One page of memes.",
+			Responses:   []apispec.Response{badRequest, unauthorized},
+		}, http.StatusOK, h.listMyMemes),
+
 		apispec.Get(apispec.Op{
 			ID: "deleteMe", Method: http.MethodDelete, Path: mePath, Tag: "me", Bearer: true,
 			Summary:     "Delete the account",
-			Description: "Deletes the caller's account and their memes. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.",
+			Description: "Deletes the caller's account, their memes with the stored images, and their reports. A suspended user can delete too. The sign-in provider keeps its own record, so the same token creates a new account on its next use: sign out after this.",
 			Returns:     "The account is gone.",
 			Responses:   []apispec.Response{unauthorized},
 		}, http.StatusNoContent, h.deleteMe),
 	}}
 }
+
+// noStore is for answers that depend on the caller: the same meme reads
+// differently to its author.
+const noStore = "no-store"
 
 const mePath = "/api/v1/me"
 

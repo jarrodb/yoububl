@@ -42,7 +42,30 @@ describe('Funnies', () => {
     const { container } = renderFunnies()
     expect(await screen.findByRole('link', { name: 'Make your own' })).toHaveAttribute('href', '/make/Pnl_0001')
     expect(screen.getByText('Bud Fisher, 1924')).toBeInTheDocument()
-    expect(container.querySelector('img.feed-image')).toHaveAttribute('src', '/api/v1/memes/Meme0001/image?v=abc')
+    expect(container.querySelector('img.feed-image')).toHaveAttribute('src', '/api/v1/memes/Meme0001/image?v=abc&w=960')
+  })
+
+  it('links each meme to its page and sizes its image, the first one eagerly', async () => {
+    const item = (id: string) => ({
+      id,
+      image: `/api/v1/memes/${id}/image?v=abc`,
+      width: 1500,
+      height: 1000,
+      source: { id: 'Pnl_0001', title: 'Mutt and Jeff', artist: 'Bud Fisher', circa_year: 1924, source_url: '' },
+    })
+    route({ '/api/v1/memes': { items: [item('Meme0001'), item('Meme0002')], next_cursor: null } })
+    const { container } = renderFunnies()
+    const links = await screen.findAllByRole('link', { name: 'Open meme from Mutt and Jeff' })
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/m/Meme0001', '/m/Meme0002'])
+    const [first, second] = Array.from(container.querySelectorAll('img.feed-image'))
+    // JPEGs only: the PNG is for Download.
+    expect(first?.getAttribute('srcset')).toBe(
+      [480, 960, 1200].map((w) => `/api/v1/memes/Meme0001/image?v=abc&w=${String(w)} ${String(w)}w`).join(', '),
+    )
+    expect(first?.getAttribute('sizes')).toBe('(min-width: 752px) 720px, calc(100vw - 32px)')
+    expect(first).toHaveAttribute('loading', 'eager')
+    expect(first).toHaveAttribute('fetchpriority', 'high')
+    expect(second).toHaveAttribute('loading', 'lazy')
   })
 
   it('opens on Mix with a session seed and switches to New', async () => {

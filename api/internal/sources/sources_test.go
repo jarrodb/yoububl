@@ -63,6 +63,43 @@ func TestUpsertSeedIsIdempotent(t *testing.T) {
 	assert.Equal(t, sources.Keys{Original: "originals/seed/a.png", Thumb: "thumbs/seed/a.jpg"}, keys)
 }
 
+func TestUpsertSeedKeepsAreaIDs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := sources.New(testdb.New(t).Pool)
+
+	first, err := repo.UpsertSeed(ctx, seed("a", 3))
+	require.NoError(t, err)
+	same, err := repo.UpsertSeed(ctx, seed("a", 3))
+	require.NoError(t, err)
+	assert.Equal(t, first.AreaIDs, same.AreaIDs, "re-importing an unchanged panel keeps every area ID")
+
+	changed := seed("a", 3)
+	changed.Areas[1].Seed = &[2]float64{0.9, 0.8}
+	changed.Areas[1].Tolerance = 21
+	again, err := repo.UpsertSeed(ctx, changed)
+	require.NoError(t, err)
+	assert.Equal(t, first.AreaIDs, again.AreaIDs, "a changed seed or tolerance keeps the ID")
+	got, err := repo.Get(ctx, first.ShortID)
+	require.NoError(t, err)
+	require.Len(t, got.Areas, 3)
+	assert.Equal(t, first.AreaIDs[1], got.Areas[1].ID)
+	assert.InDelta(t, 0.9, got.Areas[1].Seed[0], 1e-9)
+	assert.InDelta(t, 0.8, got.Areas[1].Seed[1], 1e-9)
+	assert.InDelta(t, 21, got.Areas[1].Tolerance, 1e-9)
+
+	fewer, err := repo.UpsertSeed(ctx, seed("a", 2))
+	require.NoError(t, err)
+	assert.Equal(t, first.AreaIDs[:2], fewer.AreaIDs, "areas past the new count go, the rest stay")
+	more, err := repo.UpsertSeed(ctx, seed("a", 4))
+	require.NoError(t, err)
+	assert.Equal(t, first.AreaIDs[:2], more.AreaIDs[:2])
+	assert.NotContains(t, more.AreaIDs[2:], first.AreaIDs[2], "a dropped area's ID is not reused")
+	got, err = repo.Get(ctx, first.ShortID)
+	require.NoError(t, err)
+	assert.Len(t, got.Areas, 4)
+}
+
 func TestGetUnknown(t *testing.T) {
 	t.Parallel()
 	repo := sources.New(testdb.New(t).Pool)
