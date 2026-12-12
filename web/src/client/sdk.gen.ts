@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateBoardData, CreateBoardErrors, CreateBoardInviteData, CreateBoardInviteErrors, CreateBoardInviteResponses, CreateBoardResponses, CreateMemeData, CreateMemeErrors, CreateMemeResponses, DeleteBoardData, DeleteBoardErrors, DeleteBoardResponses, DeleteMeData, DeleteMeErrors, DeleteMemeData, DeleteMemeErrors, DeleteMemeResponses, DeleteMeResponses, GetBoardData, GetBoardErrors, GetBoardResponses, GetInviteData, GetInviteErrors, GetInviteResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, ListBoardInvitesData, ListBoardInvitesErrors, ListBoardInvitesResponses, ListBoardMembersData, ListBoardMembersErrors, ListBoardMembersResponses, ListBoardMemesData, ListBoardMemesErrors, ListBoardMemesResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListMyBoardsData, ListMyBoardsErrors, ListMyBoardsResponses, ListMyMemesData, ListMyMemesErrors, ListMyMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, RemoveBoardMemberData, RemoveBoardMemberErrors, RemoveBoardMemberResponses, ReportMemeData, ReportMemeErrors, ReportMemeResponses, RevokeBoardInviteData, RevokeBoardInviteErrors, RevokeBoardInviteResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses } from './types.gen';
+import type { CreateBoardData, CreateBoardErrors, CreateBoardInviteData, CreateBoardInviteErrors, CreateBoardInviteResponses, CreateBoardResponses, CreateMemeData, CreateMemeErrors, CreateMemeResponses, DeleteBoardData, DeleteBoardErrors, DeleteBoardResponses, DeleteMeData, DeleteMeErrors, DeleteMemeData, DeleteMemeErrors, DeleteMemeResponses, DeleteMeResponses, GetBoardData, GetBoardErrors, GetBoardResponses, GetInviteData, GetInviteErrors, GetInviteResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LikeMemeData, LikeMemeErrors, LikeMemeResponses, ListBoardInvitesData, ListBoardInvitesErrors, ListBoardInvitesResponses, ListBoardMembersData, ListBoardMembersErrors, ListBoardMembersResponses, ListBoardMemesData, ListBoardMemesErrors, ListBoardMemesResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListMyBoardsData, ListMyBoardsErrors, ListMyBoardsResponses, ListMyMemesData, ListMyMemesErrors, ListMyMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, RemoveBoardMemberData, RemoveBoardMemberErrors, RemoveBoardMemberResponses, ReportMemeData, ReportMemeErrors, ReportMemeResponses, RevokeBoardInviteData, RevokeBoardInviteErrors, RevokeBoardInviteResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses, SubmitMemeData, SubmitMemeErrors, SubmitMemeResponses, UnlikeMemeData, UnlikeMemeErrors, UnlikeMemeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -209,9 +209,13 @@ export const listMyMemes = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * List Funnies
  *
- * The featured memes, newest featured first or shuffled (order=mix), in cursor pages. A meme only its link shows is not listed.
+ * The featured memes, newest featured first, shuffled (order=mix) or most liked first (order=top), in cursor pages. A meme only its link shows is not listed. liked is the caller's; the answer depends on who asks, so it is not cached.
  */
-export const listMemes = <ThrowOnError extends boolean = false>(options?: Options<ListMemesData, ThrowOnError>): RequestResult<ListMemesResponses, ListMemesErrors, ThrowOnError> => (options?.client ?? client).get<ListMemesResponses, ListMemesErrors, ThrowOnError>({ url: '/api/v1/memes', ...options });
+export const listMemes = <ThrowOnError extends boolean = false>(options?: Options<ListMemesData, ThrowOnError>): RequestResult<ListMemesResponses, ListMemesErrors, ThrowOnError> => (options?.client ?? client).get<ListMemesResponses, ListMemesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes',
+    ...options
+});
 
 /**
  * Save a meme
@@ -258,6 +262,28 @@ export const getMeme = <ThrowOnError extends boolean = false>(options: Options<G
 export const getMemeImage = <ThrowOnError extends boolean = false>(options: Options<GetMemeImageData, ThrowOnError>): RequestResult<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError> => (options.client ?? client).get<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError>({ url: '/api/v1/memes/{id}/image', ...options });
 
 /**
+ * Unlike a meme
+ *
+ * Removes the caller's like of a meme in Funnies; unliking a meme not liked changes nothing. A suspended user may. Any other meme answers 404.
+ */
+export const unlikeMeme = <ThrowOnError extends boolean = false>(options: Options<UnlikeMemeData, ThrowOnError>): RequestResult<UnlikeMemeResponses, UnlikeMemeErrors, ThrowOnError> => (options.client ?? client).delete<UnlikeMemeResponses, UnlikeMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes/{id}/like',
+    ...options
+});
+
+/**
+ * Like a meme
+ *
+ * Likes a meme in Funnies. Liking again changes nothing. Any other meme answers 404. A user likes 1000 memes a day.
+ */
+export const likeMeme = <ThrowOnError extends boolean = false>(options: Options<LikeMemeData, ThrowOnError>): RequestResult<LikeMemeResponses, LikeMemeErrors, ThrowOnError> => (options.client ?? client).put<LikeMemeResponses, LikeMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes/{id}/like',
+    ...options
+});
+
+/**
  * Report a meme
  *
  * Reports a meme the caller can view and did not make. Reports from accounts under 24 hours old are refused. Open reports weigh 1 each, or 3 for a moderator or admin; at 3 the meme is hidden.
@@ -270,6 +296,17 @@ export const reportMeme = <ThrowOnError extends boolean = false>(options: Option
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * Submit a meme to Funnies
+ *
+ * Asks for the caller's published link meme to join Funnies; a moderator reviews it. A meme is submitted once, ever, and a user submits 3 a day. Checks run in this order: signed in, suspended, account age, the meme is visible, the caller is its author, it is not a board meme, it is published, it is not in Funnies, it has no submission, the word filter, the quota.
+ */
+export const submitMeme = <ThrowOnError extends boolean = false>(options: Options<SubmitMemeData, ThrowOnError>): RequestResult<SubmitMemeResponses, SubmitMemeErrors, ThrowOnError> => (options.client ?? client).post<SubmitMemeResponses, SubmitMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes/{id}/submission',
+    ...options
 });
 
 /**

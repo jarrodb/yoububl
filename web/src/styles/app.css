@@ -1218,3 +1218,88 @@ select.text-input {
 .save-to .field-note {
   margin: 0;
 }
+
+/* Likes: a heart and a count, quiet until pressed. */
+.feed-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+  min-width: 0;
+}
+
+.like-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.like {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0 0.625rem 0 0.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.like:hover {
+  background: var(--paper-sunk);
+  color: var(--ink);
+}
+
+.like:disabled {
+  cursor: default;
+}
+
+.like-heart {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  transition: fill 150ms var(--ease), stroke 150ms var(--ease);
+}
+
+.like[aria-pressed='true'] {
+  color: var(--accent-text);
+}
+
+.like[aria-pressed='true'] .like-heart {
+  fill: var(--accent-text);
+  stroke: var(--accent-text);
+}
+
+.like-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The count of one's own meme: not a control. */
+.like-static {
+  cursor: default;
+}
+
+.like-static:hover {
+  background: none;
+  color: var(--ink-muted);
+}
+
+.like-note {
+  max-width: 18rem;
+  padding: 0 0.5rem;
+}
+
+.like-note:empty {
+  display: none;
+}
+
+.submission-state {
+  color: var(--ink);
+  font-weight: 500;
+}

@@ -7,11 +7,13 @@ import type { MemeDetail } from '../api/saved'
 import { creditLine } from '../api/sources'
 import { useMeme } from '../api/useMeme'
 import { EmptyState } from '../shell/EmptyState'
+import { LikeButton } from '../shell/LikeButton'
 import { usePageTitle } from '../shell/usePageTitle'
 import { useSignedImages } from '../shell/useSignedImages'
 import { DeleteMeme } from './meme/DeleteMeme'
 import { ReportForm } from './meme/ReportForm'
 import { ShareSheet } from './meme/ShareSheet'
+import { SubmitToFunnies } from './meme/SubmitToFunnies'
 import { NotFound } from './NotFound'
 
 const noop = () => undefined
@@ -79,6 +81,10 @@ function Loaded({ meme, refetch }: { meme: MemeDetail; refetch: () => Promise<st
   const visible = meme.available
   const note = meme.mine ? statusNote(meme) : null
   const canReport = isAuthenticated && !meme.mine && visible
+  // Funnies memes can be liked; the author sees the count and no button.
+  const inFunnies = visible && meme.featured
+  // The author of a published link meme can ask for Funnies; a board meme never can.
+  const canSubmit = meme.mine && visible && board === null
   const remixPath = `/make/${meme.source.id}?from=${meme.id}`
 
   return (
@@ -86,6 +92,15 @@ function Loaded({ meme, refetch }: { meme: MemeDetail; refetch: () => Promise<st
       <div className="page-head">
         <h1>{titleOf(meme)}</h1>
         <div className="page-actions">
+          {inFunnies && (
+            <LikeButton
+              key={`${meme.id}:${String(meme.likes)}:${String(meme.liked)}`}
+              id={meme.id}
+              likes={meme.likes}
+              liked={meme.liked}
+              own={meme.mine}
+            />
+          )}
           {visible && (
             <button
               type="button"
@@ -152,6 +167,17 @@ function Loaded({ meme, refetch }: { meme: MemeDetail; refetch: () => Promise<st
 
       {(meme.mine || canReport) && (
         <div className="meme-tools">
+          {canSubmit && (
+            <SubmitToFunnies
+              key={`${meme.id}:${meme.submission?.status ?? 'none'}:${String(meme.featured)}`}
+              id={meme.id}
+              featured={meme.featured}
+              submission={meme.submission}
+              onStale={() => {
+                void refetch()
+              }}
+            />
+          )}
           {meme.mine && (
             <DeleteMeme
               id={meme.id}

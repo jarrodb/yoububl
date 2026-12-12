@@ -36,6 +36,10 @@ type Op struct {
 	// Bearer documents that the operation takes the bearer token. It does
 	// not enforce it: the handler demands the user (auth.RequireUser).
 	Bearer bool
+	// Anonymous documents, with Bearer, that the operation also answers
+	// callers without a token: its security lists no requirement as an
+	// alternative to the bearer token.
+	Anonymous bool
 
 	// Set by the binding constructors.
 	request []any

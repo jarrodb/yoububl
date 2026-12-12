@@ -22,6 +22,9 @@ const base: MemeDetail = {
   featured: false,
   available: true,
   board: null,
+  likes: 0,
+  liked: false,
+  submission: null,
   mine: false,
   status: 'published',
   hidden_reason: null,
@@ -134,7 +137,9 @@ describe('Meme page', () => {
     setAuth({ isAuthenticated: true })
     open({ ...base, mine: true }, { share: true })
     const sheet = await screen.findByRole('region', { name: 'Share' })
-    expect(within(sheet).getByRole('button', { name: 'Copy link' })).toHaveFocus()
+    await waitFor(() => {
+      expect(within(sheet).getByRole('button', { name: 'Copy link' })).toHaveFocus()
+    })
   })
 
   describe('signed in, not the author', () => {
@@ -312,11 +317,17 @@ describe('Meme page', () => {
       open(inBoard)
       await screen.findByRole('img', { name: /Mutt and Jeff/ })
       const gets = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/memes/meme0001').length
-      vi.useFakeTimers({ shouldAdvanceTime: true })
+      // Let the page's effects (the window listeners) settle before the window is left.
+      await act(async () => {
+        await Promise.resolve()
+      })
+      // Only the clock is moved: timers and the network keep running for real.
+      const left = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(left)
       act(() => {
         window.dispatchEvent(new Event('blur'))
       })
-      vi.advanceTimersByTime(5 * 60 * 1000)
+      clock.mockReturnValue(left + 5 * 60 * 1000)
       act(() => {
         window.dispatchEvent(new Event('focus'))
       })
@@ -350,6 +361,118 @@ describe('Meme page', () => {
       const img = await screen.findByRole('img', { name: /Mutt and Jeff/ })
       fireEvent.error(img)
       expect(calls.filter((c) => c.path === '/api/v1/memes/meme0001')).toHaveLength(1)
+    })
+  })
+
+  describe('Funnies', () => {
+    const inFunnies = { ...base, featured: true, likes: 5 } as MemeDetail
+
+    it('shows a like button with the count on a Funnies meme', async () => {
+      setAuth({ isAuthenticated: true })
+      open({ ...inFunnies, liked: true })
+      const heart = await screen.findByRole('button', { name: 'Like, 5 likes' })
+      expect(heart).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('shows no like on a meme that is not in Funnies', async () => {
+      open(base)
+      await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      expect(screen.queryByRole('button', { name: /^Like/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: /likes?$/ })).not.toBeInTheDocument()
+    })
+
+    it("on the author's own Funnies meme shows the count and no button", async () => {
+      setAuth({ isAuthenticated: true })
+      open({ ...inFunnies, mine: true })
+      expect(await screen.findByRole('img', { name: '5 likes' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Like/ })).not.toBeInTheDocument()
+    })
+
+    it('signed out, the heart starts sign-in', async () => {
+      const auth = setAuth()
+      open(inFunnies)
+      await userEvent.click(await screen.findByRole('button', { name: 'Like, 5 likes' }))
+      expect(auth.loginWithRedirect).toHaveBeenCalledTimes(1)
+    })
+
+    describe('Submit to Funnies', () => {
+      const mine = { ...base, mine: true } as MemeDetail
+      beforeEach(() => {
+        setAuth({ isAuthenticated: true })
+      })
+
+      it('is offered to the author of a published link meme', async () => {
+        open(mine)
+        expect(await screen.findByRole('button', { name: 'Submit to Funnies' })).toBeInTheDocument()
+      })
+
+      it('shows each state in words and then offers nothing', async () => {
+        open({ ...mine, submission: { status: 'pending', reason: null, created_at: 'x' } })
+        expect(await screen.findByText('In review for Funnies')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Submit to Funnies' })).not.toBeInTheDocument()
+      })
+
+      it('says why a submission was not accepted', async () => {
+        open({ ...mine, submission: { status: 'rejected', reason: 'A repost.', created_at: 'x' } })
+        expect(await screen.findByText('Not accepted for Funnies: A repost.')).toBeInTheDocument()
+      })
+
+      it('says In Funnies once the meme is featured', async () => {
+        open({ ...mine, featured: true })
+        expect(await screen.findByText('In Funnies')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Submit to Funnies' })).not.toBeInTheDocument()
+      })
+
+      it('submits through an inline confirm and shows the new state without a reload', async () => {
+        open(mine, undefined, (r) =>
+          r.method === 'POST' && r.path.endsWith('/submission')
+            ? Response.json({ status: 'pending', reason: null, created_at: 'x' }, { status: 201 })
+            : undefined,
+        )
+        await userEvent.click(await screen.findByRole('button', { name: 'Submit to Funnies' }))
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        await userEvent.click(screen.getByRole('button', { name: 'Submit meme' }))
+        expect(await screen.findByText('In review for Funnies')).toBeInTheDocument()
+      })
+
+      it('shows the reason when the account is too new', async () => {
+        open(mine, undefined, (r) => (r.path.endsWith('/submission') ? problem(403, 'account_too_new', 'x') : undefined))
+        await userEvent.click(await screen.findByRole('button', { name: 'Submit to Funnies' }))
+        await userEvent.click(screen.getByRole('button', { name: 'Submit meme' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent('24 hours old')
+      })
+
+      it('fetches the meme again when the server says it was already submitted, so the page shows the state', async () => {
+        const served = { ...mine }
+        open(served, undefined, (r) => {
+          if (!r.path.endsWith('/submission')) return undefined
+          // Another tab submitted it first.
+          served.submission = { status: 'pending', reason: null, created_at: 'x' }
+          return problem(409, 'already_submitted', 'x')
+        })
+        await userEvent.click(await screen.findByRole('button', { name: 'Submit to Funnies' }))
+        await userEvent.click(screen.getByRole('button', { name: 'Submit meme' }))
+        expect(await screen.findByText('In review for Funnies')).toBeInTheDocument()
+      })
+
+      it('is never offered for a board meme', async () => {
+        open({ ...mine, board: { id: 'brd00001', name: 'Friday strips' } })
+        await screen.findByRole('img', { name: /Mutt and Jeff/ })
+        expect(screen.queryByRole('button', { name: 'Submit to Funnies' })).not.toBeInTheDocument()
+        expect(screen.queryByText(/Funnies/)).not.toBeInTheDocument()
+      })
+
+      it("is not offered on someone else's meme", async () => {
+        open(base)
+        await screen.findByRole('img', { name: /Mutt and Jeff/ })
+        expect(screen.queryByRole('button', { name: 'Submit to Funnies' })).not.toBeInTheDocument()
+      })
+
+      it('is not offered for a meme that is hidden or whose panel is gone', async () => {
+        open({ ...mine, status: 'hidden', hidden_reason: 'reports', available: false })
+        await screen.findByText(/^Hidden\./)
+        expect(screen.queryByRole('button', { name: 'Submit to Funnies' })).not.toBeInTheDocument()
+      })
     })
   })
 })

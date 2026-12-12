@@ -497,6 +497,7 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: The invite is unknown, expired or revoked (invite_gone).
       security:
+        - {}
         - bearerAuth: []
       summary: Preview an invite
       tags:
@@ -737,7 +738,7 @@ paths:
         - me
   /api/v1/memes:
     get:
-      description: The featured memes, newest featured first or shuffled (order=mix), in cursor pages. A meme only its link shows is not listed.
+      description: The featured memes, newest featured first, shuffled (order=mix) or most liked first (order=top), in cursor pages. A meme only its link shows is not listed. liked is the caller's; the answer depends on who asks, so it is not cached.
       operationId: listMemes
       parameters:
         - description: A next_cursor from the previous page, with the same order and seed.
@@ -758,14 +759,15 @@ paths:
             type:
               - "null"
               - integer
-        - description: 'new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed.'
+        - description: 'new: newest featured first (the default). mix: a shuffle that leans to recent memes, fixed by seed. top: the most liked in the last 7 days, then newest; the first page fixes the time the likes are counted to.'
           in: query
           name: order
           schema:
-            description: 'new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed.'
+            description: 'new: newest featured first (the default). mix: a shuffle that leans to recent memes, fixed by seed. top: the most liked in the last 7 days, then newest; the first page fixes the time the likes are counted to.'
             enum:
               - new
               - mix
+              - top
             type:
               - "null"
               - string
@@ -790,6 +792,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: A parameter is not valid (bad_request).
+      security:
+        - {}
+        - bearerAuth: []
       summary: List Funnies
       tags:
         - memes
@@ -933,6 +938,7 @@ paths:
                 $ref: '#/components/schemas/Problem'
           description: No such meme, or it is not published (not_found).
       security:
+        - {}
         - bearerAuth: []
       summary: Get a meme
       tags:
@@ -1009,6 +1015,103 @@ paths:
       summary: Meme image
       tags:
         - memes
+  /api/v1/memes/{id}/like:
+    delete:
+      description: Removes the caller's like of a meme in Funnies; unliking a meme not liked changes nothing. A suspended user may. Any other meme answers 404.
+      operationId: unlikeMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LikeState'
+          description: The meme's likes and whether the caller likes it.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, or it is not published (not_found).
+      security:
+        - bearerAuth: []
+      summary: Unlike a meme
+      tags:
+        - memes
+    put:
+      description: Likes a meme in Funnies. Liking again changes nothing. Any other meme answers 404. A user likes 1000 memes a day.
+      operationId: likeMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LikeState'
+          description: The meme's likes and whether the caller likes it.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The account is suspended (suspended), or the meme is the caller's own (own_meme).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, or it is not published (not_found).
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 1000 likes in 24 hours (like_limit).
+      security:
+        - bearerAuth: []
+      summary: Like a meme
+      tags:
+        - memes
   /api/v1/memes/{id}/reports:
     post:
       description: Reports a meme the caller can view and did not make. Reports from accounts under 24 hours old are refused. Open reports weigh 1 each, or 3 for a moderator or admin; at 3 the meme is hidden.
@@ -1070,6 +1173,73 @@ paths:
       security:
         - bearerAuth: []
       summary: Report a meme
+      tags:
+        - memes
+  /api/v1/memes/{id}/submission:
+    post:
+      description: 'Asks for the caller''s published link meme to join Funnies; a moderator reviews it. A meme is submitted once, ever, and a user submits 3 a day. Checks run in this order: signed in, suspended, account age, the meme is visible, the caller is its author, it is not a board meme, it is published, it is not in Funnies, it has no submission, the word filter, the quota.'
+      operationId: submitMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemeSubmission'
+          description: The meme is submitted and pending.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The account is suspended (suspended) or under 24 hours old (account_too_new), or the caller is not the author (not_author).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, or it is not published (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Already in Funnies (already_featured), already submitted and pending or approved (already_submitted), or rejected (rejected).
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A board meme (board_meme), not published (not_published), or wording Funnies does not take (filtered).
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Three submissions in 24 hours (submit_limit).
+      security:
+        - bearerAuth: []
+      summary: Submit a meme to Funnies
       tags:
         - memes
   /api/v1/render/{version}/{file}:
@@ -1577,6 +1747,18 @@ components:
         - created_at
         - expires_at
       type: object
+    LikeState:
+      properties:
+        liked:
+          description: The caller likes it.
+          type: boolean
+        likes:
+          description: Every like the meme has had, all time.
+          type: integer
+      required:
+        - likes
+        - liked
+      type: object
     Me:
       properties:
         created_at:
@@ -1742,8 +1924,14 @@ components:
         image:
           description: Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
           type: string
+        liked:
+          description: The caller likes it; false when signed out.
+          type: boolean
+        likes:
+          description: Every like the meme has had, all time.
+          type: integer
         mine:
-          description: The caller made it.
+          description: The caller made it; false when signed out.
           type: boolean
         parent_id:
           description: The meme this one remixes; null for none, or when that meme is no longer published.
@@ -1759,6 +1947,13 @@ components:
             - hidden
             - removed
           type: string
+        submission:
+          anyOf:
+            - type: "null"
+            - $ref: '#/components/schemas/MemeSubmission'
+              type: object
+          description: The author's request to join Funnies; null for everyone else and when none was made.
+          type: object
         width:
           type: integer
       required:
@@ -1767,11 +1962,14 @@ components:
         - width
         - height
         - source
+        - mine
+        - likes
+        - liked
         - content
         - author
         - parent_id
         - featured
-        - mine
+        - submission
         - board
         - status
         - available
@@ -1831,6 +2029,27 @@ components:
         - artist
         - source_url
       type: object
+    MemeSubmission:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        reason:
+          description: Why it was rejected; null otherwise.
+          type:
+            - "null"
+            - string
+        status:
+          enum:
+            - pending
+            - approved
+            - rejected
+          type: string
+      required:
+        - status
+        - reason
+        - created_at
+      type: object
     MemeView:
       properties:
         height:
@@ -1841,6 +2060,15 @@ components:
         image:
           description: Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
           type: string
+        liked:
+          description: The caller likes it; false when signed out.
+          type: boolean
+        likes:
+          description: Every like the meme has had, all time.
+          type: integer
+        mine:
+          description: The caller made it; false when signed out.
+          type: boolean
         source:
           $ref: '#/components/schemas/MemeSourceRef'
         width:
@@ -1851,6 +2079,9 @@ components:
         - width
         - height
         - source
+        - mine
+        - likes
+        - liked
       type: object
     MyMemeItem:
       oneOf:

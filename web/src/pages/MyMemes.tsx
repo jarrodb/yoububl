@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { boardPath } from '../api/boards'
+import { submissionLine } from '../api/funnies'
 import { GRID_SIZES, fetchMyMemes, imageFallback, imageSrcSet, isRestricted, memeBoard, memePath } from '../api/saved'
 import type { MemeDetail, MyMeme, RestrictedMeme } from '../api/saved'
 import { usePaged } from '../api/paged'
@@ -155,6 +156,9 @@ export function MyMemes() {
                   </p>
                 )}
                 {status && <p className="field-note meme-status">{status}</p>}
+                {(m.submission ?? m.featured) && (
+                  <p className="field-note meme-status submission-state">{m.submission ? submissionLine(m.submission) : 'In Funnies'}</p>
+                )}
                 {remove(`Delete meme from ${m.source.title}, ${when}`)}
               </li>
             )

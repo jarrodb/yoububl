@@ -261,10 +261,10 @@ func TestBoardMemeVisibility(t *testing.T) {
 	})
 
 	t.Run("Funnies never lists a board meme", func(t *testing.T) {
-		page, err := repo.List(ctx, "", 10)
+		page, err := repo.List(ctx, nil, "", 10)
 		require.NoError(t, err)
 		assert.Empty(t, page.Items)
-		mix, err := repo.ListMix(ctx, 1, "", 10)
+		mix, err := repo.ListMix(ctx, nil, 1, "", 10)
 		require.NoError(t, err)
 		assert.Empty(t, mix.Items)
 		_, err = e.pool.Exec(ctx, `UPDATE memes SET featured_at = now() WHERE id = $1`, m.ID)

@@ -11,6 +11,7 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/build"
 	"github.com/jarrodb/yoububl/api/internal/problem"
 	"github.com/jarrodb/yoububl/api/internal/render"
+	"github.com/jarrodb/yoububl/api/internal/wordfilter"
 )
 
 // pingTimeout bounds the readiness probe, so a stalled database reads as
@@ -27,6 +28,7 @@ type handlers struct {
 	users   UserStore
 	wasmDir string
 
+	filter    *wordfilter.Filter
 	signer    imageSigner
 	publicURL string
 

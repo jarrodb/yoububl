@@ -233,3 +233,16 @@ func TestOperationCacheControlOnSuccessAndError(t *testing.T) {
 		assert.Equal(t, want, rec.Header().Get("Cache-Control"), path)
 	}
 }
+
+func TestAnonymousBearerListsNoTokenAsAnAlternative(t *testing.T) {
+	t.Parallel()
+
+	spec := apispec.Spec{Ops: []apispec.Op{
+		apispec.Body(apispec.Op{ID: "open", Method: http.MethodPut, Path: "/open", Summary: "O", Bearer: true, Anonymous: true},
+			http.StatusOK, func(_ context.Context, b greeting) (greeting, error) { return b, nil }),
+	}}
+	doc, err := spec.YAML(apispec.DocInfo{Title: "t", Version: "1"})
+	require.NoError(t, err)
+	got := string(doc)
+	assert.Contains(t, got, "security:\n        - {}\n        - bearerAuth: []", "no token first, then the bearer token")
+}

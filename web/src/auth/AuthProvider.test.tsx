@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { client } from '../client/client.gen'
-import { getMe, listMemes } from '../client'
+import { getMe, getVersion } from '../client'
 import { ConfigContext } from '../config-context'
 import { me, stubApi } from '../test/api'
 import * as fake from '../test/auth0'
@@ -83,7 +83,7 @@ describe('AuthProvider', () => {
       fake.setAuth({ isAuthenticated: true })
       const requests = stubApi()
       mount()
-      await listMemes()
+      await getVersion()
       expect(requests[0]?.authorization).toBeNull()
     })
 

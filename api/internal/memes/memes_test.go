@@ -48,11 +48,11 @@ func TestSeedListGetPrune(t *testing.T) {
 	_, err = repo.UpsertSeed(ctx, seed("m2", "second"))
 	require.NoError(t, err)
 
-	page, err := repo.List(ctx, "", 1)
+	page, err := repo.List(ctx, nil, "", 1)
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	assert.NotEmpty(t, page.Next)
-	rest, err := repo.List(ctx, page.Next, 10)
+	rest, err := repo.List(ctx, nil, page.Next, 10)
 	require.NoError(t, err)
 	require.Len(t, rest.Items, 1)
 	assert.Empty(t, rest.Next)
@@ -72,14 +72,14 @@ func TestSeedListGetPrune(t *testing.T) {
 	// A withdrawn panel takes its memes out of Funnies too.
 	_, err = srcRepo.PruneSeeds(ctx, []string{})
 	require.NoError(t, err)
-	page, err = repo.List(ctx, "", 10)
+	page, err = repo.List(ctx, nil, "", 10)
 	require.NoError(t, err)
 	assert.Empty(t, page.Items)
 }
 
 func TestBadCursor(t *testing.T) {
 	t.Parallel()
-	_, err := memes.New(testdb.New(t).Pool).List(context.Background(), "%%%", 10)
+	_, err := memes.New(testdb.New(t).Pool).List(context.Background(), nil, "%%%", 10)
 	require.ErrorIs(t, err, memes.ErrBadCursor)
 }
 
@@ -108,7 +108,7 @@ func TestListMix(t *testing.T) {
 		var out []string
 		cursor := ""
 		for {
-			page, err := repo.ListMix(ctx, seed, cursor, 4)
+			page, err := repo.ListMix(ctx, nil, seed, cursor, 4)
 			require.NoError(t, err)
 			for _, m := range page.Items {
 				out = append(out, m.ShortID)
@@ -130,7 +130,7 @@ func TestListMix(t *testing.T) {
 
 	// A meme published mid-scroll does not reshuffle the pages already
 	// handed out: the rest of the walk still visits each earlier meme once.
-	first, err := repo.ListMix(ctx, 42, "", 4)
+	first, err := repo.ListMix(ctx, nil, 42, "", 4)
 	require.NoError(t, err)
 	_, err = repo.UpsertSeed(ctx, memes.Seed{
 		Ref: "late", SourceID: src.ID, RenderVersion: "v", ImageKey: "late.png", Width: 1, Height: 1,
@@ -142,7 +142,7 @@ func TestListMix(t *testing.T) {
 		seen[m.ShortID] = true
 	}
 	for cursor := first.Next; cursor != ""; {
-		page, err := repo.ListMix(ctx, 42, cursor, 4)
+		page, err := repo.ListMix(ctx, nil, 42, cursor, 4)
 		require.NoError(t, err)
 		for _, m := range page.Items {
 			assert.False(t, seen[m.ShortID], "meme repeated after a mid-scroll publish")
@@ -160,6 +160,6 @@ func TestListMix(t *testing.T) {
 	}
 	assert.True(t, differs, "another seed gives another order")
 
-	_, err = repo.ListMix(ctx, 1, "%%%", 4)
+	_, err = repo.ListMix(ctx, nil, 1, "%%%", 4)
 	require.ErrorIs(t, err, memes.ErrBadCursor)
 }

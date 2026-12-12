@@ -33,6 +33,7 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/storage"
 	"github.com/jarrodb/yoububl/api/internal/testdb"
 	"github.com/jarrodb/yoububl/api/internal/users"
+	"github.com/jarrodb/yoububl/api/internal/wordfilter"
 )
 
 // memObjects is an in-memory bucket.
@@ -193,6 +194,8 @@ type saveEnv struct {
 
 type saveOptions struct {
 	renderBudget int
+	// filter is the word filter; nil is the shipped list.
+	filter *wordfilter.Filter
 	// logTo, when set, receives the server's log.
 	logTo io.Writer
 	// wrapMemes wraps the memes store the server reads and writes through.
@@ -251,7 +254,7 @@ func newSaveEnv(t *testing.T, opts saveOptions) *saveEnv {
 	h, err := server.New(server.Deps{
 		Log: log, DB: pingFunc(func(context.Context) error { return nil }),
 		Sources: sources.New(e.pool), Memes: store, Boards: e.repo, ImageSigningKey: testSigningKey, Clock: e.clock, Objects: e.objects, Users: users.New(e.pool), Validator: saveTokens,
-		WebOrigin: web.URL, PublicURL: publicURL, RenderBudget: opts.renderBudget,
+		WebOrigin: web.URL, PublicURL: publicURL, RenderBudget: opts.renderBudget, WordFilter: opts.filter,
 	})
 	require.NoError(t, err)
 	e.h = h
@@ -1369,7 +1372,7 @@ func TestAnswersThatDependOnTheCallerAreNotCached(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 
-	// What does not depend on the caller keeps its caching.
+	// Funnies carries the caller's likes, so it is not cached either.
 	rec = e.do(http.MethodGet, "/api/v1/memes", "", nil)
-	assert.Empty(t, rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 }

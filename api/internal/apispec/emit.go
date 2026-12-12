@@ -87,6 +87,14 @@ func addOperation(r *openapi31.Reflector, op Op) error {
 	}
 	if op.Bearer {
 		oc.AddSecurity(SchemeBearer)
+		if op.Anonymous {
+			o, ok := oc.(openapi31.OperationExposer)
+			if !ok {
+				return fmt.Errorf("apispec: %s: operation is not exposed", op.ID)
+			}
+			// An empty requirement: no token is also accepted.
+			o.Operation().Security = append([]map[string][]string{{}}, o.Operation().Security...)
+		}
 	}
 	success := []openapi.ContentOption{openapi.WithHTTPStatus(op.success.Status)}
 	if op.Returns != "" {

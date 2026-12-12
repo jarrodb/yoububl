@@ -83,6 +83,27 @@ var (
 	ErrInviteLimit = errors.New("invite limit reached")
 	// ErrInviteGone is an invite that is unknown, expired or revoked.
 	ErrInviteGone = errors.New("invite is gone")
+	// ErrNotAuthor is a submission by someone who did not make the meme.
+	ErrNotAuthor = errors.New("only the author may submit a meme")
+	// ErrBoardMeme is a submission of a board meme.
+	ErrBoardMeme = errors.New("a board meme cannot go to Funnies")
+	// ErrNotPublished is a submission of a meme that is hidden or removed.
+	ErrNotPublished = errors.New("meme is not published")
+	// ErrAlreadyFeatured is a submission of a meme already in Funnies.
+	ErrAlreadyFeatured = errors.New("meme is already in Funnies")
+	// ErrAlreadySubmitted is a second submission of a meme that is pending or
+	// approved.
+	ErrAlreadySubmitted = errors.New("meme is already submitted")
+	// ErrSubmissionRejected is a submission of a meme that was rejected: one
+	// submission per meme, ever.
+	ErrSubmissionRejected = errors.New("meme was rejected")
+	// ErrFiltered is a submission whose wording the word filter refuses.
+	ErrFiltered = errors.New("wording is not taken in Funnies")
+	// ErrSubmitLimit is a user who submitted MaxSubmissions memes in the last
+	// SubmitWindow.
+	ErrSubmitLimit = errors.New("submission limit reached")
+	// ErrLikeLimit is a user who liked MaxLikes memes in the last LikeWindow.
+	ErrLikeLimit = errors.New("like limit reached")
 	// ErrAuthorGone is a save by a user whose account was deleted meanwhile.
 	ErrAuthorGone = errors.New("author no longer exists")
 	// ErrOwnMeme is a report of the reporter's own meme.
@@ -128,6 +149,13 @@ type Meme struct {
 	// Board is the board the meme belongs to; nil for a meme of the link lane.
 	Board  *BoardRef
 	Source SourceRef
+	// Likes counts every like of the meme; Liked is whether the viewer the
+	// read was made for has liked it, false for none.
+	Likes int
+	Liked bool
+	// AuthorID is who made the meme; nil once they are gone. Read as Meme's,
+	// in Detail it is the field of the same name beside it.
+	AuthorID *uuid.UUID
 }
 
 // BoardRef names the board a meme belongs to.
@@ -149,6 +177,9 @@ type Detail struct {
 	Status        string
 	HiddenReason  *string
 	CreatedAt     time.Time
+	// Submission is the author's request to join Funnies, set only when the
+	// read was made for the author.
+	Submission *Submission
 	// Restricted marks an item of ListMine for a board meme whose author is no
 	// longer a member: only ShortID, Status, CreatedAt and Board are set.
 	Restricted bool
@@ -165,6 +196,13 @@ type SourceRef struct {
 	Artist    string
 	CircaYear *int
 	SourceURL string
+}
+
+// Submission is a request for a meme to join Funnies.
+type Submission struct {
+	Status    string
+	Reason    *string
+	CreatedAt time.Time
 }
 
 // Repo is the memes and reports tables.
@@ -193,18 +231,18 @@ type Page struct {
 const funnies = `m.status = 'published' AND m.featured_at IS NOT NULL AND m.board_id IS NULL AND m.image_key IS NOT NULL AND s.status = 'approved'`
 
 // List returns Funnies, the featured memes, newest featured first.
-func (r *Repo) List(ctx context.Context, cursor string, limit int) (Page, error) {
+func (r *Repo) List(ctx context.Context, viewer *uuid.UUID, cursor string, limit int) (Page, error) {
 	after, id, err := decodeCursor(cursor)
 	if err != nil {
 		return Page{}, err
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+memeColumns+`
+		SELECT `+memeColumns("$4")+`
 		FROM memes m JOIN sources s ON s.id = m.source_id
 		WHERE `+funnies+`
 		  AND ($1::timestamptz IS NULL OR (m.featured_at, m.id) < ($1, $2))
 		ORDER BY m.featured_at DESC, m.id DESC
-		LIMIT $3`, after, id, limit+1)
+		LIMIT $3`, after, id, limit+1, viewer)
 	if err != nil {
 		return Page{}, fmt.Errorf("list memes: %w", err)
 	}
@@ -235,7 +273,7 @@ const mixScore = `(('x' || substr(md5($1::bigint::text || m.id::text), 1, 8))::b
 
 // ListMix returns published memes in the Mix order for seed, a page at a
 // time. The same seed gives the same order.
-func (r *Repo) ListMix(ctx context.Context, seed int64, cursor string, limit int) (Page, error) {
+func (r *Repo) ListMix(ctx context.Context, viewer *uuid.UUID, seed int64, cursor string, limit int) (Page, error) {
 	var after *float64
 	var afterID uuid.UUID
 	var ref time.Time
@@ -261,13 +299,13 @@ func (r *Repo) ListMix(ctx context.Context, seed int64, cursor string, limit int
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT * FROM (
-			SELECT `+memeColumns+`, `+mixScore+` AS score
+			SELECT `+memeColumns("$6")+`, `+mixScore+` AS score
 			FROM memes m JOIN sources s ON s.id = m.source_id
 			WHERE `+funnies+`
 		) q
 		WHERE $2::float8 IS NULL OR (q.score, q.id) < ($2, $3)
 		ORDER BY q.score DESC, q.id DESC
-		LIMIT $4`, seed, after, afterID, limit+1, ref)
+		LIMIT $4`, seed, after, afterID, limit+1, ref, viewer)
 	if err != nil {
 		return Page{}, fmt.Errorf("list memes mix: %w", err)
 	}
@@ -278,7 +316,7 @@ func (r *Repo) ListMix(ctx context.Context, seed int64, cursor string, limit int
 		var m Meme
 		var score float64
 		if err := rows.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt, &m.FeaturedAt,
-			&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &score); err != nil {
+			&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &m.Likes, &m.Liked, &m.AuthorID, &score); err != nil {
 			return Page{}, fmt.Errorf("list memes mix: %w", err)
 		}
 		items = append(items, m)
@@ -309,7 +347,7 @@ type mixCursor struct {
 // signed URL), and callers that show content use GetDetail.
 func (r *Repo) Get(ctx context.Context, shortID string) (Meme, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+memeColumns+`, b.short_id, b.name
+		SELECT `+memeColumns("NULL::uuid")+`, b.short_id, b.name
 		FROM memes m JOIN sources s ON s.id = m.source_id
 		LEFT JOIN boards b ON b.id = m.board_id
 		WHERE m.short_id = $1 AND m.status = 'published' AND m.image_key IS NOT NULL AND s.status = 'approved'`, shortID)
@@ -320,7 +358,7 @@ func (r *Repo) Get(ctx context.Context, shortID string) (Meme, error) {
 		var m Meme
 		var boardID, boardName *string
 		err := row.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt, &m.FeaturedAt,
-			&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &boardID, &boardName)
+			&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &m.Likes, &m.Liked, &m.AuthorID, &boardID, &boardName)
 		if boardID != nil && boardName != nil {
 			m.Board = &BoardRef{ShortID: *boardID, Name: *boardName}
 		}
@@ -384,13 +422,25 @@ func (r *Repo) PruneSeeds(ctx context.Context, keep []string) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-const memeColumns = `m.id, m.short_id, m.width, m.height, m.image_key, m.published_at, m.featured_at,
-	s.short_id, s.title, s.artist, s.circa_year, s.source_url`
+// memeColumns are the columns of a Meme, with its likes and whether the user
+// in placeholder v has liked it.
+func memeColumns(v string) string {
+	return `m.id, m.short_id, m.width, m.height, m.image_key, m.published_at, m.featured_at,
+	s.short_id, s.title, s.artist, s.circa_year, s.source_url,
+	` + likeColumns(v) + `, m.author_id`
+}
+
+// likeColumns are a meme m's like count, and whether the user in placeholder v
+// has liked it.
+func likeColumns(v string) string {
+	return `(SELECT count(*) FROM likes lk WHERE lk.meme_id = m.id),
+	EXISTS (SELECT 1 FROM likes lk WHERE lk.meme_id = m.id AND lk.user_id = ` + v + `)`
+}
 
 func scanMeme(row pgx.CollectableRow) (Meme, error) {
 	var m Meme
 	err := row.Scan(&m.ID, &m.ShortID, &m.Width, &m.Height, &m.ImageKey, &m.PublishedAt, &m.FeaturedAt,
-		&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL)
+		&m.Source.ShortID, &m.Source.Title, &m.Source.Artist, &m.Source.CircaYear, &m.Source.SourceURL, &m.Likes, &m.Liked, &m.AuthorID)
 	return m, err
 }
 

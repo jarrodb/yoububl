@@ -1,0 +1,113 @@
+# Terms Funnies does not take in a meme's text: English slurs and explicit
+# sexual terms. One term or phrase per line; # starts a comment. Lowercase
+# letters and spaces only: the filter folds the text and the terms the same
+# way (see wordfilter.go). Bump Version in wordfilter.go on every change.
+#
+# Slurs
+nigger
+nigga
+niggers
+niggas
+spic
+spics
+wetback
+wetbacks
+beaner
+beaners
+chink
+chinks
+gook
+gooks
+coon
+coons
+kike
+kikes
+raghead
+ragheads
+towelhead
+towelheads
+sandnigger
+paki
+redskin
+redskins
+injun
+darkie
+darkies
+jigaboo
+porchmonkey
+fag
+fags
+faggot
+faggots
+dyke
+dykes
+tranny
+trannies
+shemale
+retard
+retards
+retarded
+spastic
+spaz
+mongoloid
+heil hitler
+white power
+race traitor
+gas the jews
+# Explicit sexual terms
+cunt
+cunts
+pussy
+pussies
+cock sucker
+cocksucker
+cocksucking
+blowjob
+blowjobs
+handjob
+handjobs
+rimjob
+cumshot
+cumshots
+creampie
+gangbang
+gangbangs
+bukkake
+dildo
+dildos
+anal sex
+fuck
+fucker
+fuckers
+fucking
+motherfucker
+motherfuckers
+whore
+whores
+slut
+sluts
+skank
+porn
+porno
+pornography
+pornographic
+hentai
+orgy
+orgies
+masturbate
+masturbating
+masturbation
+jerk off
+jack off
+ejaculate
+ejaculation
+horny
+rape
+raped
+raping
+rapist
+incest
+pedophile
+pedophilia
+paedophile
+child porn

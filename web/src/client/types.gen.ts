@@ -157,6 +157,17 @@ export type InviteSummary = {
     id: string;
 };
 
+export type LikeState = {
+    /**
+     * The caller likes it.
+     */
+    liked: boolean;
+    /**
+     * Every like the meme has had, all time.
+     */
+    likes: number;
+};
+
 export type Me = {
     created_at: string;
     /**
@@ -253,7 +264,15 @@ export type MemeDetail = {
      */
     image: string;
     /**
-     * The caller made it.
+     * The caller likes it; false when signed out.
+     */
+    liked: boolean;
+    /**
+     * Every like the meme has had, all time.
+     */
+    likes: number;
+    /**
+     * The caller made it; false when signed out.
      */
     mine: boolean;
     /**
@@ -265,6 +284,10 @@ export type MemeDetail = {
      * Hidden and removed memes answer 404 to everyone but their author.
      */
     status: 'published' | 'hidden' | 'removed';
+    /**
+     * The author's request to join Funnies; null for everyone else and when none was made.
+     */
+    submission: null | MemeSubmission;
     width: number;
 };
 
@@ -295,6 +318,15 @@ export type MemeSourceRef = {
     title: string;
 };
 
+export type MemeSubmission = {
+    created_at: string;
+    /**
+     * Why it was rejected; null otherwise.
+     */
+    reason: null | string;
+    status: 'pending' | 'approved' | 'rejected';
+};
+
 export type MemeView = {
     height: number;
     /**
@@ -305,6 +337,18 @@ export type MemeView = {
      * Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
      */
     image: string;
+    /**
+     * The caller likes it; false when signed out.
+     */
+    liked: boolean;
+    /**
+     * Every like the meme has had, all time.
+     */
+    likes: number;
+    /**
+     * The caller made it; false when signed out.
+     */
+    mine: boolean;
     source: MemeSourceRef;
     width: number;
 };
@@ -1072,9 +1116,9 @@ export type ListMemesData = {
          */
         limit?: null | number;
         /**
-         * new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed.
+         * new: newest featured first (the default). mix: a shuffle that leans to recent memes, fixed by seed. top: the most liked in the last 7 days, then newest; the first page fixes the time the likes are counted to.
          */
-        order?: 'new' | 'mix';
+        order?: 'new' | 'mix' | 'top';
         /**
          * Shuffle key for order=mix; the same seed gives the same order. Required with mix.
          */
@@ -1277,6 +1321,90 @@ export type GetMemeImageResponses = {
 
 export type GetMemeImageResponse = GetMemeImageResponses[keyof GetMemeImageResponses];
 
+export type UnlikeMemeData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/memes/{id}/like';
+};
+
+export type UnlikeMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+};
+
+export type UnlikeMemeError = UnlikeMemeErrors[keyof UnlikeMemeErrors];
+
+export type UnlikeMemeResponses = {
+    /**
+     * The meme's likes and whether the caller likes it.
+     */
+    200: LikeState;
+};
+
+export type UnlikeMemeResponse = UnlikeMemeResponses[keyof UnlikeMemeResponses];
+
+export type LikeMemeData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/memes/{id}/like';
+};
+
+export type LikeMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The account is suspended (suspended), or the meme is the caller's own (own_meme).
+     */
+    403: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+    /**
+     * 1000 likes in 24 hours (like_limit).
+     */
+    429: Problem;
+};
+
+export type LikeMemeError = LikeMemeErrors[keyof LikeMemeErrors];
+
+export type LikeMemeResponses = {
+    /**
+     * The meme's likes and whether the caller likes it.
+     */
+    200: LikeState;
+};
+
+export type LikeMemeResponse = LikeMemeResponses[keyof LikeMemeResponses];
+
 export type ReportMemeData = {
     body: ReportRequest;
     path: {
@@ -1326,6 +1454,60 @@ export type ReportMemeResponses = {
 };
 
 export type ReportMemeResponse = ReportMemeResponses[keyof ReportMemeResponses];
+
+export type SubmitMemeData = {
+    body?: never;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/memes/{id}/submission';
+};
+
+export type SubmitMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The account is suspended (suspended) or under 24 hours old (account_too_new), or the caller is not the author (not_author).
+     */
+    403: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+    /**
+     * Already in Funnies (already_featured), already submitted and pending or approved (already_submitted), or rejected (rejected).
+     */
+    409: Problem;
+    /**
+     * A board meme (board_meme), not published (not_published), or wording Funnies does not take (filtered).
+     */
+    422: Problem;
+    /**
+     * Three submissions in 24 hours (submit_limit).
+     */
+    429: Problem;
+};
+
+export type SubmitMemeError = SubmitMemeErrors[keyof SubmitMemeErrors];
+
+export type SubmitMemeResponses = {
+    /**
+     * The meme is submitted and pending.
+     */
+    201: MemeSubmission;
+};
+
+export type SubmitMemeResponse = SubmitMemeResponses[keyof SubmitMemeResponses];
 
 export type GetRendererData = {
     body?: never;

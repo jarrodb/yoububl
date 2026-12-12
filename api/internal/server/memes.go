@@ -21,8 +21,12 @@ import (
 // MemeStore is what the handlers read and write memes through. *memes.Repo
 // satisfies it.
 type MemeStore interface {
-	List(ctx context.Context, cursor string, limit int) (memes.Page, error)
-	ListMix(ctx context.Context, seed int64, cursor string, limit int) (memes.Page, error)
+	List(ctx context.Context, viewer *uuid.UUID, cursor string, limit int) (memes.Page, error)
+	ListMix(ctx context.Context, viewer *uuid.UUID, seed int64, cursor string, limit int) (memes.Page, error)
+	ListTop(ctx context.Context, viewer *uuid.UUID, cursor string, limit int) (memes.Page, error)
+	Submit(ctx context.Context, user uuid.UUID, shortID string, filter func(texts []string) bool) (memes.Submission, error)
+	Like(ctx context.Context, user uuid.UUID, shortID string) (memes.LikeState, error)
+	Unlike(ctx context.Context, user uuid.UUID, shortID string) (memes.LikeState, error)
 	Get(ctx context.Context, shortID string) (memes.Meme, error)
 	GetDetail(ctx context.Context, shortID string, viewer *uuid.UUID) (memes.Detail, error)
 	GetByIdempotencyKey(ctx context.Context, author, key uuid.UUID) (memes.Detail, error)
@@ -47,6 +51,9 @@ type MemeView struct {
 	Width  int           `json:"width" required:"true"`
 	Height int           `json:"height" required:"true"`
 	Source MemeSourceRef `json:"source" required:"true"`
+	Mine   bool          `json:"mine" required:"true" description:"The caller made it; false when signed out."`
+	Likes  int           `json:"likes" required:"true" description:"Every like the meme has had, all time."`
+	Liked  bool          `json:"liked" required:"true" description:"The caller likes it; false when signed out."`
 }
 
 // MemeSourceRef is the panel a meme was made from: its credit and its page
@@ -62,16 +69,16 @@ type MemeSourceRef struct {
 // MemeDetail is a meme with its content and standing.
 type MemeDetail struct {
 	MemeView
-	Content      MemeContent `json:"content" required:"true"`
-	Author       MemeAuthor  `json:"author" required:"true"`
-	ParentID     *string     `json:"parent_id" required:"true" description:"The meme this one remixes; null for none, or when that meme is no longer published."`
-	Featured     bool        `json:"featured" required:"true" description:"The meme is in Funnies."`
-	Mine         bool        `json:"mine" required:"true" description:"The caller made it."`
-	Board        *MemeBoard  `json:"board" required:"true" description:"The board the meme was saved to; null for a meme of the link lane. A board meme is visible to the board's members only, and its image URL is signed and expires after about 10 minutes."`
-	Status       string      `json:"status" required:"true" enum:"published,hidden,removed" description:"Hidden and removed memes answer 404 to everyone but their author."`
-	Available    bool        `json:"available" required:"true" description:"Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn."`
-	HiddenReason *string     `json:"hidden_reason" required:"true" description:"Why the meme is hidden or removed; set only when mine is true."`
-	CreatedAt    time.Time   `json:"created_at" required:"true"`
+	Content      MemeContent     `json:"content" required:"true"`
+	Author       MemeAuthor      `json:"author" required:"true"`
+	ParentID     *string         `json:"parent_id" required:"true" description:"The meme this one remixes; null for none, or when that meme is no longer published."`
+	Featured     bool            `json:"featured" required:"true" description:"The meme is in Funnies."`
+	Submission   *MemeSubmission `json:"submission" required:"true" description:"The author's request to join Funnies; null for everyone else and when none was made."`
+	Board        *MemeBoard      `json:"board" required:"true" description:"The board the meme was saved to; null for a meme of the link lane. A board meme is visible to the board's members only, and its image URL is signed and expires after about 10 minutes."`
+	Status       string          `json:"status" required:"true" enum:"published,hidden,removed" description:"Hidden and removed memes answer 404 to everyone but their author."`
+	Available    bool            `json:"available" required:"true" description:"Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn."`
+	HiddenReason *string         `json:"hidden_reason" required:"true" description:"Why the meme is hidden or removed; set only when mine is true."`
+	CreatedAt    time.Time       `json:"created_at" required:"true"`
 
 	// replay marks a save answered from an earlier one: 200, not 201.
 	replay bool
@@ -83,6 +90,13 @@ func (m MemeDetail) ResponseStatus() int {
 		return http.StatusOK
 	}
 	return 0
+}
+
+// MemeSubmission is a request for a meme to join Funnies.
+type MemeSubmission struct {
+	Status    string    `json:"status" required:"true" enum:"pending,approved,rejected"`
+	Reason    *string   `json:"reason" required:"true" description:"Why it was rejected; null otherwise."`
+	CreatedAt time.Time `json:"created_at" required:"true"`
 }
 
 // MemeBoard is the board a meme belongs to.
@@ -110,6 +124,12 @@ type MyMemeItem struct {
 
 // JSONSchemaOneOf documents the item as either shape.
 func (MyMemeItem) JSONSchemaOneOf() []any { return []any{MemeDetail{}, RestrictedMeme{}} }
+
+// Detail is the full meme, nil for a restricted item.
+func (m MyMemeItem) Detail() *MemeDetail { return m.detail }
+
+// Restricted is the short item, nil for a full meme.
+func (m MyMemeItem) Restricted() *RestrictedMeme { return m.restricted }
 
 // MarshalJSON writes the shape the item holds.
 func (m MyMemeItem) MarshalJSON() ([]byte, error) {
@@ -179,7 +199,7 @@ type MemeDetailList struct {
 type listMemesQuery struct {
 	Cursor *string `query:"cursor" description:"A next_cursor from the previous page, with the same order and seed."`
 	Limit  *int    `query:"limit" minimum:"1" maximum:"100" description:"Page size, 24 when absent."`
-	Order  *string `query:"order" enum:"new,mix" description:"new: newest first (the default). mix: a shuffle that leans to recent memes, fixed by seed."`
+	Order  *string `query:"order" enum:"new,mix,top" description:"new: newest featured first (the default). mix: a shuffle that leans to recent memes, fixed by seed. top: the most liked in the last 7 days, then newest; the first page fixes the time the likes are counted to."`
 	Seed   *int64  `query:"seed" description:"Shuffle key for order=mix; the same seed gives the same order. Required with mix."`
 }
 
@@ -214,18 +234,21 @@ func pageParams(limit *int, cursor *string) (int, string) {
 
 func (h *handlers) listMemes(ctx context.Context, q listMemesQuery) (MemeList, error) {
 	limit, cursor := pageParams(q.Limit, q.Cursor)
+	viewer := viewerID(ctx)
 	var page memes.Page
 	var err error
 	switch {
 	case q.Order == nil || *q.Order == "new":
-		page, err = h.memes.List(ctx, cursor, limit)
+		page, err = h.memes.List(ctx, viewer, cursor, limit)
 	case *q.Order == "mix":
 		if q.Seed == nil {
 			return MemeList{}, problem.BadRequest("order=mix needs a seed.")
 		}
-		page, err = h.memes.ListMix(ctx, *q.Seed, cursor, limit)
+		page, err = h.memes.ListMix(ctx, viewer, *q.Seed, cursor, limit)
+	case *q.Order == "top":
+		page, err = h.memes.ListTop(ctx, viewer, cursor, limit)
 	default:
-		return MemeList{}, problem.BadRequest("order is new or mix.")
+		return MemeList{}, problem.BadRequest("order is new, mix or top.")
 	}
 	if errors.Is(err, memes.ErrBadCursor) {
 		return MemeList{}, problem.BadRequest("The cursor is not one this API issued.")
@@ -235,7 +258,7 @@ func (h *handlers) listMemes(ctx context.Context, q listMemesQuery) (MemeList, e
 	}
 	out := MemeList{Items: make([]MemeView, 0, len(page.Items))}
 	for _, m := range page.Items {
-		out.Items = append(out.Items, h.memeView(m))
+		out.Items = append(out.Items, h.memeView(m, viewer))
 	}
 	if page.Next != "" {
 		out.NextCursor = &page.Next
@@ -379,6 +402,8 @@ func memeView(m memes.Meme) MemeView {
 		Image:  "/api/v1/memes/" + m.ShortID + "/image?v=" + keyVersion(m.ImageKey),
 		Width:  m.Width,
 		Height: m.Height,
+		Likes:  m.Likes,
+		Liked:  m.Liked,
 		Source: MemeSourceRef{
 			ID: m.Source.ShortID, Title: m.Source.Title, Artist: m.Source.Artist,
 			CircaYear: m.Source.CircaYear, SourceURL: m.Source.SourceURL,
@@ -387,12 +412,20 @@ func memeView(m memes.Meme) MemeView {
 }
 
 // memeView is m with its image URL signed when it belongs to a board.
-func (h *handlers) memeView(m memes.Meme) MemeView {
+func (h *handlers) memeView(m memes.Meme, viewer *uuid.UUID) MemeView {
 	v := memeView(m)
+	v.Mine = viewer != nil && m.AuthorID != nil && *viewer == *m.AuthorID
 	if m.Board != nil {
 		v.Image = "/api/v1/memes/" + m.ShortID + "/image?" + h.signer.query(m.ShortID, keyVersion(m.ImageKey))
 	}
 	return v
+}
+
+func submissionView(s *memes.Submission) *MemeSubmission {
+	if s == nil {
+		return nil
+	}
+	return &MemeSubmission{Status: s.Status, Reason: s.Reason, CreatedAt: s.CreatedAt}
 }
 
 func deref(s *string) string {
@@ -414,16 +447,16 @@ func boardRef(b *memes.BoardRef) *MemeBoard {
 func (h *handlers) memeDetail(d memes.Detail, viewer *uuid.UUID) MemeDetail {
 	mine := viewer != nil && d.AuthorID != nil && *viewer == *d.AuthorID
 	out := MemeDetail{
-		MemeView:  h.memeView(d.Meme),
-		Content:   contentView(d.Content),
-		Author:    MemeAuthor{Handle: d.AuthorHandle},
-		ParentID:  d.ParentShortID,
-		Board:     boardRef(d.Board),
-		Featured:  d.FeaturedAt != nil,
-		Mine:      mine,
-		Status:    d.Status,
-		Available: d.Available,
-		CreatedAt: d.CreatedAt,
+		MemeView:   h.memeView(d.Meme, viewer),
+		Content:    contentView(d.Content),
+		Author:     MemeAuthor{Handle: d.AuthorHandle},
+		ParentID:   d.ParentShortID,
+		Board:      boardRef(d.Board),
+		Submission: submissionView(d.Submission),
+		Featured:   d.FeaturedAt != nil,
+		Status:     d.Status,
+		Available:  d.Available,
+		CreatedAt:  d.CreatedAt,
 	}
 	if mine {
 		out.HiddenReason = d.HiddenReason

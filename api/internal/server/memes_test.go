@@ -24,7 +24,7 @@ type fakeMemes struct {
 	byID map[string]memes.Meme
 }
 
-func (f fakeMemes) List(_ context.Context, cursor string, _ int) (memes.Page, error) {
+func (f fakeMemes) List(_ context.Context, _ *uuid.UUID, cursor string, _ int) (memes.Page, error) {
 	if cursor == "bad" {
 		return memes.Page{}, memes.ErrBadCursor
 	}
@@ -35,8 +35,8 @@ func (f fakeMemes) List(_ context.Context, cursor string, _ int) (memes.Page, er
 	return p, nil
 }
 
-func (f fakeMemes) ListMix(ctx context.Context, _ int64, cursor string, limit int) (memes.Page, error) {
-	return f.List(ctx, cursor, limit)
+func (f fakeMemes) ListMix(ctx context.Context, viewer *uuid.UUID, _ int64, cursor string, limit int) (memes.Page, error) {
+	return f.List(ctx, viewer, cursor, limit)
 }
 
 func (f fakeMemes) Get(_ context.Context, id string) (memes.Meme, error) {

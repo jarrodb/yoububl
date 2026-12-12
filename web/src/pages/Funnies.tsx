@@ -1,3 +1,4 @@
+import { useAuth0 } from '@auth0/auth0-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { pageLoadSeed, reseed, useMemes } from '../api/memes'
@@ -5,18 +6,21 @@ import { COLUMN_SIZES, imageFallback, imageSrcSet, memePath } from '../api/saved
 import type { MemeOrder } from '../api/memes'
 import { creditLine, useSources } from '../api/sources'
 import { EmptyState } from '../shell/EmptyState'
+import { LikeButton } from '../shell/LikeButton'
 import { useLoadMore } from '../shell/useLoadMore'
 import { usePageTitle } from '../shell/usePageTitle'
 
 const orders: { value: MemeOrder; label: string }[] = [
   { value: 'mix', label: 'Mix' },
   { value: 'new', label: 'New' },
+  { value: 'top', label: 'Top' },
 ]
 
 export function Funnies() {
   usePageTitle('Funnies')
   const [order, setOrder] = useState<MemeOrder>('mix')
   const [seed, setSeed] = useState(pageLoadSeed)
+  const { isLoading, isAuthenticated } = useAuth0()
   // The heading and order controls stay mounted; only the list resets, so a
   // keyboard user switching Mix and New keeps focus on the radio group.
   return (
@@ -46,7 +50,14 @@ export function Funnies() {
         </div>
       </div>
 
-      <MemeList key={`${order}-${String(seed)}`} order={order} seed={seed} />
+      {/* Each meme says whether the caller likes it, so the list waits for sign-in and starts again when it changes. */}
+      {isLoading ? (
+        <p className="status status-fill" role="status">
+          Loading…
+        </p>
+      ) : (
+        <MemeList key={`${order}-${String(seed)}-${String(isAuthenticated)}`} order={order} seed={seed} />
+      )}
       {order === 'mix' && (
         <ShuffleButton
           onShuffle={() => {
@@ -147,7 +158,10 @@ function MemeList({ order, seed }: { order: MemeOrder; seed: number }) {
                 />
               </Link>
               <div className="feed-meta">
-                <span className="feed-credit">{creditLine(m.source)}</span>
+                <span className="feed-lead">
+                  <LikeButton key={`${m.id}:${String(m.likes)}:${String(m.liked)}`} id={m.id} likes={m.likes} liked={m.liked} own={m.mine} />
+                  <span className="feed-credit">{creditLine(m.source)}</span>
+                </span>
                 <Link to={`/make/${m.source.id}`} className="button">
                   Make your own
                 </Link>

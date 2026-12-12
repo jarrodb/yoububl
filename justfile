@@ -367,12 +367,48 @@ e2e *args: _context-guard _web-deps
     have=$(node -p "require('./web/node_modules/@playwright/test/package.json').version" 2>/dev/null || true)
     [[ -z "$have" || "$have" == "$want" ]] \
         || echo "WARNING: @playwright/test is $have but PLAYWRIGHT_IMAGE is $want (dev/versions.env)"
+    # Accounts that submit and report must be a day old. The container cannot
+    # run kubectl, so the aged e2e account is backdated here, on the host
+    # (see e2e-age). A missing account is skipped: its spec creates it, and the
+    # next run finds it aged.
+    just e2e-age "${E2E_AGED_HANDLE:-e2eaged}" 48 || echo "e2e-age: skipped"
     docker run --rm --network host --ipc host \
         --add-host {{ domain_dev }}:{{ gateway_ip }} --add-host auth.{{ domain_dev }}:{{ gateway_ip }} \
         --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -v "$PWD/web:/work" -w /work \
         -e YOUBUBL_GATEWAY_IP={{gateway_ip}} -e YOUBUBL_WEB_URL=https://{{domain_dev}} \
+        -e E2E_AGED_HANDLE="${E2E_AGED_HANDLE:-e2eaged}" \
         "$PLAYWRIGHT_IMAGE" npx playwright test {{args}}
+
+# Backdate an e2e account's creation by HOURS (never forward), so it passes
+# the 24-hour minimum age for submitting and reporting, and clear its
+# submissions, so each run has all three of the day's submissions to spend.
+# For the local test database only. Runs on the host
+# against the kind cluster's database only (_context-guard); an account that
+# does not exist yet is left alone. The Playwright container cannot reach
+# kubectl, which is why this is a recipe and not a spec step.
+# Usage: just e2e-age HANDLE [HOURS]
+e2e-age handle hours="48": _context-guard
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "{{handle}}" =~ ^[A-Za-z0-9_]{3,20}$ ]] || { echo "e2e-age: not a handle: {{handle}}" >&2; exit 1; }
+    [[ "{{hours}}" =~ ^[0-9]{1,4}$ ]] || { echo "e2e-age: not a number of hours: {{hours}}" >&2; exit 1; }
+    out=$(kubectl --context {{kube_context}} -n {{namespace}} exec -i db-1 -c postgres -- \
+        psql -U postgres -d yoububl -v ON_ERROR_STOP=1 -v h="{{handle}}" -v n="{{hours}}" -tA <<'SQL'
+    UPDATE users SET created_at = least(created_at, now() - make_interval(hours => :n))
+    WHERE lower(handle) = lower(:'h') RETURNING 'aged ' || handle;
+    WITH cleared AS (
+        DELETE FROM submissions
+        WHERE submitter_id IN (SELECT id FROM users WHERE lower(handle) = lower(:'h')) RETURNING 1
+    )
+    SELECT 'cleared ' || count(*) || ' submissions' FROM cleared;
+    SQL
+    )
+    if grep -q '^aged ' <<<"$out"; then
+        grep '^aged \|^cleared ' <<<"$out"
+    else
+        echo "e2e-age: no account with the handle {{handle}} yet"
+    fi
 
 # CI runs this and fails on a diff.
 # Regenerate the OpenAPI document from the Go declarations, then the web client

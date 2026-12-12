@@ -15,10 +15,12 @@ interface ConfirmProps {
   failure?: (problem: ApiProblem) => string | null
   /** Treat these statuses as done, such as 404 for something already gone. */
   doneOn?: readonly number[]
+  /** Danger for something that cannot be undone; the plain primary button for a request. */
+  tone?: 'danger' | 'primary'
 }
 
 /** A destructive action asked about in place of its button, never in a dialog. */
-export function Confirm({ label, ariaLabel, question, confirmLabel, busyLabel, run, onDone, failure, doneOn = [404] }: ConfirmProps) {
+export function Confirm({ label, ariaLabel, question, confirmLabel, busyLabel, run, onDone, failure, doneOn = [404], tone = 'danger' }: ConfirmProps) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -80,7 +82,7 @@ export function Confirm({ label, ariaLabel, question, confirmLabel, busyLabel, r
       <div className="form-actions">
         <button
           type="button"
-          className="button button-danger"
+          className={tone === 'danger' ? 'button button-danger' : 'button button-primary'}
           disabled={busy}
           onClick={() => {
             void confirm()

@@ -86,9 +86,9 @@ func (h *handlers) spec() apispec.Spec {
 		}, http.StatusOK, h.getSourceThumb),
 
 		apispec.Query(apispec.Op{
-			ID: "listMemes", Method: http.MethodGet, Path: "/api/v1/memes", Tag: "memes",
+			ID: "listMemes", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/memes", Tag: "memes", Bearer: true, Anonymous: true,
 			Summary:     "List Funnies",
-			Description: "The featured memes, newest featured first or shuffled (order=mix), in cursor pages. A meme only its link shows is not listed.",
+			Description: "The featured memes, newest featured first, shuffled (order=mix) or most liked first (order=top), in cursor pages. A meme only its link shows is not listed. liked is the caller's; the answer depends on who asks, so it is not cached.",
 			Returns:     "One page of memes.",
 			Responses:   []apispec.Response{badRequest},
 		}, http.StatusOK, h.listMemes),
@@ -129,7 +129,7 @@ func (h *handlers) spec() apispec.Spec {
 		}, http.StatusCreated, h.createMeme),
 
 		apispec.Path(apispec.Op{
-			ID: "getMeme", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/memes/{id}", Tag: "memes", Bearer: true,
+			ID: "getMeme", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/memes/{id}", Tag: "memes", Bearer: true, Anonymous: true,
 			Summary:     "Get a meme",
 			Description: "A meme with its content and the panel it was made from. Anyone can read a published meme; a hidden or removed one answers 404 to everyone but its author, who sees its status and reason. The answer depends on the caller, so it is not cached (Cache-Control: no-store).",
 			Returns:     "The meme.",
@@ -168,6 +168,61 @@ func (h *handlers) spec() apispec.Spec {
 				},
 			},
 		}, http.StatusNoContent, h.reportMeme),
+
+		apispec.Path(apispec.Op{
+			ID: "submitMeme", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/memes/{id}/submission", Tag: "memes", Bearer: true,
+			Summary: "Submit a meme to Funnies",
+			Description: "Asks for the caller's published link meme to join Funnies; a moderator reviews it. A meme is submitted once, ever, and a user submits 3 a day. " +
+				"Checks run in this order: signed in, suspended, account age, the meme is visible, the caller is its author, it is not a board meme, it is published, it is not in Funnies, it has no submission, the word filter, the quota.",
+			Returns: "The meme is submitted and pending.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized,
+				{
+					Status: http.StatusForbidden, Description: "The account is suspended (suspended) or under 24 hours old (account_too_new), or the caller is not the author (not_author).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				memeNotFound,
+				{
+					Status: http.StatusConflict, Description: "Already in Funnies (already_featured), already submitted and pending or approved (already_submitted), or rejected (rejected).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				{
+					Status: http.StatusUnprocessableEntity, Description: "A board meme (board_meme), not published (not_published), or wording Funnies does not take (filtered).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				{
+					Status: http.StatusTooManyRequests, Description: "Three submissions in 24 hours (submit_limit).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusCreated, h.submitMeme),
+
+		apispec.Path(apispec.Op{
+			ID: "likeMeme", CacheControl: noStore, Method: http.MethodPut, Path: "/api/v1/memes/{id}/like", Tag: "memes", Bearer: true,
+			Summary:     "Like a meme",
+			Description: "Likes a meme in Funnies. Liking again changes nothing. Any other meme answers 404. A user likes 1000 memes a day.",
+			Returns:     "The meme's likes and whether the caller likes it.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized,
+				{
+					Status: http.StatusForbidden, Description: "The account is suspended (suspended), or the meme is the caller's own (own_meme).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				memeNotFound,
+				{
+					Status: http.StatusTooManyRequests, Description: "1000 likes in 24 hours (like_limit).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusOK, h.likeMeme),
+
+		apispec.Path(apispec.Op{
+			ID: "unlikeMeme", CacheControl: noStore, Method: http.MethodDelete, Path: "/api/v1/memes/{id}/like", Tag: "memes", Bearer: true,
+			Summary:     "Unlike a meme",
+			Description: "Removes the caller's like of a meme in Funnies; unliking a meme not liked changes nothing. A suspended user may. Any other meme answers 404.",
+			Returns:     "The meme's likes and whether the caller likes it.",
+			Responses:   []apispec.Response{badRequest, unauthorized, memeNotFound},
+		}, http.StatusOK, h.unlikeMeme),
 
 		apispec.PathQuery(apispec.Op{
 			ID: "getMemeImage", CacheControl: privateImage, Method: http.MethodGet, Path: "/api/v1/memes/{id}/image", Tag: "memes",
@@ -326,7 +381,7 @@ func (h *handlers) spec() apispec.Spec {
 		}, http.StatusNoContent, h.revokeBoardInvite),
 
 		apispec.Path(apispec.Op{
-			ID: "getInvite", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/invites/{token}", Tag: "boards", Bearer: true,
+			ID: "getInvite", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/invites/{token}", Tag: "boards", Bearer: true, Anonymous: true,
 			Summary:     "Preview an invite",
 			Description: "The board an invite link is for, without a token or with one. member is whether the caller already belongs to it.",
 			Returns:     "The invite.",

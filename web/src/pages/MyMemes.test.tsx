@@ -23,6 +23,9 @@ function meme(id: string, over: Partial<MemeDetail> = {}): MemeDetail {
     featured: false,
     available: true,
     board: null,
+    likes: 0,
+    liked: false,
+    submission: null,
     mine: true,
     status: 'published',
     hidden_reason: null,
@@ -203,6 +206,28 @@ describe('MyMemes', () => {
       })
       fireEvent.error(img ?? document.body)
       expect(lists()).toBe(2)
+    })
+  })
+
+  describe('Funnies state', () => {
+    it.each([
+      [{ status: 'pending', reason: null, created_at: 'x' }, 'In review for Funnies'],
+      [{ status: 'approved', reason: null, created_at: 'x' }, 'In Funnies'],
+      [{ status: 'rejected', reason: 'A repost.', created_at: 'x' }, 'Not accepted for Funnies: A repost.'],
+    ] as const)('shows %j as "%s" on the item', async (submission, words) => {
+      open({ first: { items: [meme('memeAAAA', { submission })], next_cursor: null } })
+      expect(await screen.findByText(words)).toBeInTheDocument()
+    })
+
+    it('shows In Funnies for a featured meme with no submission record', async () => {
+      open({ first: { items: [meme('memeAAAA', { featured: true })], next_cursor: null } })
+      expect(await screen.findByText('In Funnies')).toBeInTheDocument()
+    })
+
+    it('shows nothing about Funnies on an item that has no submission', async () => {
+      open({ first: { items: [meme('memeAAAA')], next_cursor: null } })
+      await screen.findByRole('list')
+      expect(screen.queryByText(/Funnies/)).not.toBeInTheDocument()
     })
   })
 })

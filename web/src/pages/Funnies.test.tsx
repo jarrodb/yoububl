@@ -1,8 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setAuth } from '../test/auth0'
+import type { FakeAuth } from '../test/auth0'
 import { Funnies } from './Funnies'
+
+vi.mock('@auth0/auth0-react', () => import('../test/auth0'))
 
 function route(handlers: Record<string, unknown>) {
   vi.stubGlobal(
@@ -19,7 +23,12 @@ function renderFunnies() {
   )
 }
 
+let auth: FakeAuth
+
 describe('Funnies', () => {
+  beforeEach(() => {
+    auth = setAuth()
+  })
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -33,6 +42,8 @@ describe('Funnies', () => {
             image: '/api/v1/memes/Meme0001/image?v=abc',
             width: 400,
             height: 300,
+            likes: 4,
+            liked: false,
             source: { id: 'Pnl_0001', title: 'Mutt and Jeff', artist: 'Bud Fisher', circa_year: 1924, source_url: '' },
           },
         ],
@@ -51,6 +62,8 @@ describe('Funnies', () => {
       image: `/api/v1/memes/${id}/image?v=abc`,
       width: 1500,
       height: 1000,
+      likes: 0,
+      liked: false,
       source: { id: 'Pnl_0001', title: 'Mutt and Jeff', artist: 'Bud Fisher', circa_year: 1924, source_url: '' },
     })
     route({ '/api/v1/memes': { items: [item('Meme0001'), item('Meme0002')], next_cursor: null } })
@@ -165,5 +178,79 @@ describe('Funnies', () => {
     })
     renderFunnies()
     expect(await screen.findByRole('link', { name: 'Caption this' })).toHaveAttribute('href', '/make/Pnl_0002')
+  })
+
+  describe('likes and Top', () => {
+    const card = (id: string, over: Record<string, unknown> = {}) => ({
+      id,
+      image: `/api/v1/memes/${id}/image?v=abc`,
+      width: 400,
+      height: 300,
+      likes: 3,
+      liked: false,
+      mine: false,
+      source: { id: 'Pnl_0001', title: 'Mutt and Jeff', artist: 'Bud Fisher', circa_year: 1924, source_url: '' },
+      ...over,
+    })
+
+    it('shows a heart with the count on each card, pressed when the caller likes it', async () => {
+      auth = setAuth({ isAuthenticated: true })
+      route({ '/api/v1/memes': { items: [card('Meme0001', { likes: 1, liked: true }), card('Meme0002', { likes: 12 })], next_cursor: null } })
+      renderFunnies()
+      const first = await screen.findByRole('button', { name: 'Like, 1 like' })
+      expect(first).toHaveAttribute('aria-pressed', 'true')
+      const second = screen.getByRole('button', { name: 'Like, 12 likes' })
+      expect(second).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it("shows the count only, with no button, on the caller's own meme", async () => {
+      auth = setAuth({ isAuthenticated: true })
+      route({ '/api/v1/memes': { items: [card('Meme0001', { likes: 6, mine: true }), card('Meme0002', { likes: 2 })], next_cursor: null } })
+      renderFunnies()
+      expect(await screen.findByRole('img', { name: '6 likes' })).toBeInTheDocument()
+      // Only the other card has a heart to press.
+      expect(screen.getAllByRole('button', { name: /^Like, / })).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Like, 2 likes' })).toBeInTheDocument()
+    })
+
+    it('does not treat a meme as the caller\'s own when mine is false, signed in or not', async () => {
+      route({ '/api/v1/memes': { items: [card('Meme0001', { mine: false })], next_cursor: null } })
+      renderFunnies()
+      expect(await screen.findByRole('button', { name: 'Like, 3 likes' })).toBeInTheDocument()
+    })
+
+    it('offers Top beside Mix and New, and asks for order=top without a seed', async () => {
+      const fetchMock = vi.fn<(r: Request) => Promise<Response>>(() => Promise.resolve(Response.json({ items: [], next_cursor: null })))
+      vi.stubGlobal('fetch', fetchMock)
+      renderFunnies()
+      const group = await screen.findByRole('radiogroup', { name: 'Order' })
+      expect(within(group).getAllByRole('radio').map((r) => r.closest('label')?.textContent)).toEqual(['Mix', 'New', 'Top'])
+      await userEvent.click(within(group).getByRole('radio', { name: 'Top' }))
+      await waitFor(() => {
+        expect(fetchMock.mock.calls.some(([r]) => new URL(r.url).searchParams.get('order') === 'top')).toBe(true)
+      })
+      const top = fetchMock.mock.calls.map(([r]) => new URL(r.url)).find((u) => u.searchParams.get('order') === 'top')
+      expect(top?.searchParams.has('seed')).toBe(false)
+      // Top has nothing to shuffle.
+      expect(screen.queryByRole('button', { name: 'Shuffle' })).not.toBeInTheDocument()
+    })
+
+    it('waits for sign-in before asking, since each card says whether the caller likes it', () => {
+      auth = setAuth({ isLoading: true })
+      const fetchMock = vi.fn<(r: Request) => Promise<Response>>(() => Promise.resolve(Response.json({ items: [], next_cursor: null })))
+      vi.stubGlobal('fetch', fetchMock)
+      renderFunnies()
+      expect(screen.getByRole('status')).toHaveTextContent('Loading')
+      expect(fetchMock.mock.calls.filter(([r]) => new URL(r.url).pathname === '/api/v1/memes')).toHaveLength(0)
+    })
+
+    it('signed out, pressing the heart starts sign-in and sends no like', async () => {
+      route({ '/api/v1/memes': { items: [card('Meme0001')], next_cursor: null } })
+      const calls = vi.mocked(fetch)
+      renderFunnies()
+      await userEvent.click(await screen.findByRole('button', { name: 'Like, 3 likes' }))
+      expect(auth.loginWithRedirect).toHaveBeenCalledTimes(1)
+      expect(calls.mock.calls.some(([r]) => (r as Request).method === 'PUT')).toBe(false)
+    })
   })
 })

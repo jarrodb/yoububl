@@ -40,3 +40,12 @@ export async function otherContext(browser: Browser, testInfo: TestInfo, baseURL
     hasTouch: use.hasTouch,
   })
 }
+
+/** Saves a meme with one line from an open session and returns its page address. */
+export async function saveLine(page: Page, sourceId: string, line: string, query = ''): Promise<string> {
+  await openBuilder(page, sourceId, query)
+  await page.getByLabel('Bubble 1', { exact: true }).fill(line)
+  await page.getByRole('button', { name: 'Save and share' }).click()
+  await expect(page).toHaveURL(MEME_URL)
+  return page.url()
+}

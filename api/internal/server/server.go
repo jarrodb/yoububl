@@ -17,6 +17,7 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/apispec"
 	"github.com/jarrodb/yoububl/api/internal/auth"
 	"github.com/jarrodb/yoububl/api/internal/problem"
+	"github.com/jarrodb/yoububl/api/internal/wordfilter"
 )
 
 const (
@@ -59,6 +60,8 @@ type Deps struct {
 	ImageSigningKey []byte
 	// Clock is the time signed URLs follow; nil is the wall clock.
 	Clock func() time.Time
+	// WordFilter refuses submissions to Funnies; nil is the shipped list.
+	WordFilter *wordfilter.Filter
 	// RenderBudget is how many saves may render at once in this process;
 	// zero is DefaultRenderBudget.
 	RenderBudget int
@@ -86,8 +89,13 @@ func New(d Deps) (http.Handler, error) {
 	if now == nil {
 		now = time.Now
 	}
+	filter := d.WordFilter
+	if filter == nil {
+		filter = wordfilter.Default()
+	}
 	h := &handlers{
-		log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, boards: d.Boards, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir,
+		filter: filter,
+		log:    d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, boards: d.Boards, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir,
 		signer: imageSigner{key: d.ImageSigningKey, now: now}, publicURL: d.PublicURL,
 		saves: newSaveLimits(d.RenderBudget), prepared: newPreparedCache(), resizes: make(chan struct{}, resizeBudget),
 	}

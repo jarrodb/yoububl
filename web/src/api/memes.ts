@@ -5,11 +5,13 @@ import { usePaged } from './paged'
 
 export type { MemeView }
 
-export type MemeOrder = 'mix' | 'new'
+export type MemeOrder = 'mix' | 'new' | 'top'
 
 /**
  * Published memes a page at a time. mix is a shuffle fixed by seed that leans
- * to recent memes; new is newest first.
+ * to recent memes; new is newest first; top is the most liked in the last 7
+ * days. Each meme says whether the caller likes it, so the page that shows the
+ * list mounts it again when sign-in changes.
  */
 export function useMemes(order: MemeOrder, seed: number, pageSize = 12) {
   const fetchPage = useCallback(

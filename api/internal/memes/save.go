@@ -56,24 +56,33 @@ func detailSelect(v string) string {
 	m.content, m.author_id, u.handle,
 	CASE WHEN ` + viewableAs("p", "ps", v) + ` THEN p.short_id END,
 	m.status, m.hidden_reason, m.created_at,
-	` + publicMeme + `, b.short_id, b.name, ` + viewableBy(v) + `
+	` + publicMeme + `, b.short_id, b.name, ` + viewableBy(v) + `,
+	` + likeColumns(v) + `,
+	CASE WHEN m.author_id = ` + v + ` THEN sub.status END, CASE WHEN m.author_id = ` + v + ` THEN sub.reason END,
+	CASE WHEN m.author_id = ` + v + ` THEN sub.created_at END
 	FROM memes m JOIN sources s ON s.id = m.source_id
 	LEFT JOIN users u ON u.id = m.author_id
 	LEFT JOIN memes p ON p.id = m.parent_id
 	LEFT JOIN sources ps ON ps.id = p.source_id
-	LEFT JOIN boards b ON b.id = m.board_id`
+	LEFT JOIN boards b ON b.id = m.board_id
+	LEFT JOIN submissions sub ON sub.meme_id = m.id`
 }
 
 func scanDetail(row pgx.CollectableRow) (Detail, error) {
 	var d Detail
-	var boardID, boardName *string
+	var boardID, boardName, subStatus, subReason *string
+	var subAt *time.Time
 	var canView bool
 	err := row.Scan(&d.ID, &d.ShortID, &d.Width, &d.Height, &d.ImageKey, &d.PublishedAt, &d.FeaturedAt,
 		&d.Source.ShortID, &d.Source.Title, &d.Source.Artist, &d.Source.CircaYear, &d.Source.SourceURL,
 		&d.Content, &d.AuthorID, &d.AuthorHandle, &d.ParentShortID, &d.Status, &d.HiddenReason, &d.CreatedAt, &d.Available,
-		&boardID, &boardName, &canView)
+		&boardID, &boardName, &canView, &d.Likes, &d.Liked, &subStatus, &subReason, &subAt)
 	if err != nil {
 		return Detail{}, err
+	}
+	d.Meme.AuthorID = d.AuthorID
+	if subStatus != nil && subAt != nil {
+		d.Submission = &Submission{Status: *subStatus, Reason: subReason, CreatedAt: *subAt}
 	}
 	if boardID != nil && boardName != nil {
 		d.Board = &BoardRef{ShortID: *boardID, Name: *boardName}

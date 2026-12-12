@@ -516,7 +516,7 @@ func TestFunniesAreFeaturedMemes(t *testing.T) {
 	require.NoError(t, err)
 
 	list := func() []string {
-		page, err := repo.List(ctx, "", 10)
+		page, err := repo.List(ctx, nil, "", 10)
 		require.NoError(t, err)
 		var out []string
 		for _, m := range page.Items {
@@ -525,7 +525,7 @@ func TestFunniesAreFeaturedMemes(t *testing.T) {
 		return out
 	}
 	mix := func() []string {
-		page, err := repo.ListMix(ctx, 7, "", 10)
+		page, err := repo.ListMix(ctx, nil, 7, "", 10)
 		require.NoError(t, err)
 		var out []string
 		for _, m := range page.Items {
