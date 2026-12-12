@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /account
+Disallow: /api/
+Disallow: /boards
+Disallow: /b/
+Disallow: /join/
+Disallow: /mod

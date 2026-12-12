@@ -1,0 +1,50 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "America/Chicago",
+  "automerge": false,
+  "customManagers": [
+    {
+      "description": "Versions in dev/versions.env, annotated with a renovate comment",
+      "customType": "regex",
+      "managerFilePatterns": ["/^dev/versions\\.env$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\n[A-Z_]+=(?<currentValue>\\S+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Ignore internal jarrodb Go modules",
+      "enabled": false,
+      "matchPackageNames": [
+        "/^github\\.com\\/jarrodb\\//"
+      ]
+    },
+    {
+      "description": "Ignore internal jarrodb and 46labs container images",
+      "enabled": false,
+      "matchPackageNames": [
+        "/^ghcr\\.io\\/jarrodb\\//",
+        "/^ghcr\\.io\\/46labs\\//"
+      ]
+    },
+    {
+      "description": "Group patch updates into a single weekly PR",
+      "matchUpdateTypes": ["patch", "pin", "digest"],
+      "groupName": "patch updates",
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "description": "Minor updates: individual PRs, weekly",
+      "matchUpdateTypes": ["minor"],
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "description": "Major updates: individual PRs, flagged for review",
+      "matchUpdateTypes": ["major"],
+      "labels": ["breaking-change"],
+      "schedule": ["before 9am on monday"]
+    }
+  ]
+}

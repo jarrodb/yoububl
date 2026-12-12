@@ -1,0 +1,8 @@
+{"source_id":"mutt-jeff-1913-p4","image":"mutt-jeff-1913-p4.png","areas":[
+ {"seed":[0.265,0.313],"tolerance":0,"text":"Any experience with customer service?"},
+ {"seed":[0.655,0.246],"tolerance":0,"text":"Define customer."}],
+ "added":[
+ {"kind":"oval","box":[0.42,0.50,0.98,0.62],"tail":[0.80,0.66],"style":"balloon","text":"I also do IT. Have you tried turning it off and on?"},
+ {"kind":"box","box":[0.30,0.36,0.44,0.44],"style":"blend","text":""},
+ {"kind":"box","box":[0.04,0.83,0.50,0.93],"style":"blend","text":"Day 1 of 3,000"}
+ ]}

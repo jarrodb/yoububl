@@ -1,0 +1,55 @@
+# Local-dev TLS chain. cert-manager bootstraps a self-signed CA, then signs the
+# `yoububl-tls` leaf the public Gateway serves. Trust `dev-ca-tls` once on the
+# host (`just cert trust`) and every `*.yoububl.test` origin is trusted without
+# -k. The Go containers trust it through the chart's extraTrustedCA. Stage and
+# prod get real certificates at their edge and never see this file. Tilt
+# applies it, not the chart.
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: selfsigned-bootstrap
+  namespace: yoububl
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dev-ca
+  namespace: yoububl
+spec:
+  isCA: true
+  commonName: yoububl-dev-ca
+  secretName: dev-ca-tls
+  duration: 87600h
+  renewBefore: 17520h
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: dev-ca
+  namespace: yoububl
+spec:
+  ca:
+    secretName: dev-ca-tls
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: yoububl-tls
+  namespace: yoububl
+spec:
+  secretName: yoububl-tls
+  issuerRef:
+    name: dev-ca
+    kind: Issuer
+  dnsNames:
+    - yoububl.test
+    # auth.yoububl.test (Auth0 mock) and aws.yoububl.test (moto).
+    - "*.yoububl.test"
+  duration: 8760h
+  renewBefore: 720h

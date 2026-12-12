@@ -1,0 +1,97 @@
+{{- with .Values.postgresql }}
+{{- $backup := .backup }}
+{{- if $backup.enabled }}
+{{- if not $backup.destinationPath }}{{ fail "postgresql.backup.destinationPath is required" }}{{ end }}
+{{- if not $.Values.aws.roles.backup }}{{ fail "postgresql.backup.enabled requires aws.roles.backup" }}{{ end }}
+# Before the Cluster: the barman-cloud plugin does not reconcile a Cluster
+# whose ObjectStore is missing.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ .clusterName }}-backups
+  labels:
+    {{- include "yoububl.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  {{- with $backup.sidecarResources }}
+  instanceSidecarConfiguration:
+    resources:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+  configuration:
+    destinationPath: {{ $backup.destinationPath | quote }}
+    s3Credentials:
+      # The Cluster's service account's IRSA role (serviceAccountTemplate).
+      inheritFromIAMRole: true
+    # No encryption setting: the bucket's default encryption (SSE-KMS,
+    # infra/aws) applies to every object.
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  retentionPolicy: {{ $backup.retention | quote }}
+---
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .clusterName }}
+  labels:
+    {{- include "yoububl.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: {{ .instances }}
+  primaryUpdateMethod: switchover
+  imageName: {{ .imageName | quote }}
+  storage:
+    size: {{ .storage.size }}
+    {{- if .storage.storageClass }}
+    storageClass: {{ .storage.storageClass }}
+    {{- end }}
+  {{- with .resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- if $backup.enabled }}
+  # IRSA for the barman-cloud plugin. The webhook injects the token when a
+  # pod is created, so restart the Cluster after changing the role.
+  serviceAccountTemplate:
+    metadata:
+      annotations:
+        eks.amazonaws.com/role-arn: {{ $.Values.aws.roles.backup | quote }}
+  # WAL archiving continuously, base backups on a schedule.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ .clusterName }}-backups
+  {{- end }}
+  bootstrap:
+    initdb:
+      database: {{ .database }}
+      owner: {{ .owner }}
+{{- if $backup.enabled }}
+---
+# immediate takes the first base backup once the Cluster is ready; WAL alone
+# cannot be restored.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ .clusterName }}-daily
+  labels:
+    {{- include "yoububl.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ $backup.schedule | quote }}
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: {{ .clusterName }}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}
+{{- end }}

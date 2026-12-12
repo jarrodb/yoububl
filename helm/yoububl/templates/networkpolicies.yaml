@@ -1,0 +1,231 @@
+{{- /*
+CiliumNetworkPolicies. Rules union, and a pod becomes deny-by-default in a
+direction as soon as any rule selecting it has that section. default-deny
+selects every pod of the release and allows only kubelet probes in (the host
+entity) and DNS out; the per-component policies add what each one uses.
+Traffic from the Gateway arrives with the reserved `ingress` identity.
+
+Postgres pods carry no egress rules here, so the operator and replication
+keep CNPG's defaults; their ingress is restricted below.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $gateway := .Values.ingress.enabled }}
+{{- $tunnel := .Values.tunnel.enabled }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: yoububl
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  # The host entity is what the kubelet's probes use; Cilium allows it
+  # regardless. It is here so the section exists and the pod denies the rest.
+  ingress:
+    - fromEntities:
+        - host
+  egress:
+    {{- include "yoububl.egressDNS" . | nindent 4 }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: api
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: api
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  ingress:
+    {{- if $gateway }}
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    {{- end }}
+    {{- if $tunnel }}
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: cloudflared
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    {{- end }}
+    {{- if not (or $gateway $tunnel) }}
+    - fromEntities:
+        - host
+    {{- end }}
+  egress:
+    {{- include "yoububl.egressDNS" . | nindent 4 }}
+    {{- include "yoububl.egressPostgres" . | nindent 4 }}
+    # The share page reads the web app's index.html.
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: web
+            app.kubernetes.io/instance: {{ .Release.Name }}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    {{- toYaml .Values.networkPolicy.apiEgress | nindent 4 }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: work
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: work
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  # Nothing connects to work.
+  ingress:
+    - fromEntities:
+        - host
+  egress:
+    {{- include "yoububl.egressDNS" . | nindent 4 }}
+    {{- include "yoububl.egressPostgres" . | nindent 4 }}
+    {{- toYaml .Values.networkPolicy.workEgress | nindent 4 }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: web
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: web
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  ingress:
+    {{- if $gateway }}
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    {{- end }}
+    {{- if $tunnel }}
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: cloudflared
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    {{- end }}
+    # The api fetches index.html for the share page.
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: api
+            app.kubernetes.io/instance: {{ .Release.Name }}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    {{- if not (or $gateway $tunnel) }}
+    - fromEntities:
+        - host
+    {{- end }}
+  # web serves static files: DNS only (default-deny).
+  egress:
+    {{- include "yoububl.egressDNS" . | nindent 4 }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: db
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ .Values.postgresql.clusterName }}
+  ingress:
+    # api (and its migrate init container) and work.
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: api
+        - matchLabels:
+            app.kubernetes.io/name: work
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    # CloudNativePG requires that its operator reach every instance on 8000
+    # (status) and 5432, and that the instances reach each other
+    # (cloudnative-pg docs, networking). Not the barman plugin beside it.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.networkPolicy.cnpgNamespace }}
+            app.kubernetes.io/name: cloudnative-pg
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+            - port: "5432"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: {{ .Values.postgresql.clusterName }}
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+            - port: "5432"
+              protocol: TCP
+    - fromEntities:
+        - host
+{{- if $tunnel }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cloudflared
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  # Only kubelet probes (host) reach it; the connector dials out.
+  ingress:
+    - fromEntities:
+        - host
+  egress:
+    {{- include "yoububl.egressDNS" . | nindent 4 }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: api
+        - matchLabels:
+            app.kubernetes.io/name: web
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # Cloudflare edge: 7844 (QUIC and HTTP/2), 443 (API and updates).
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "7844"
+              protocol: UDP
+            - port: "7844"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP
+{{- end }}
+{{- end }}

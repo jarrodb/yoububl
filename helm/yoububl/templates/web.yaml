@@ -1,0 +1,102 @@
+{{- $name := "web" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  replicas: {{ .Values.web.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "yoububl.componentLabels" (dict "name" $name "root" $) | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.web.terminationGracePeriodSeconds }}
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.securityContext.webPod | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ include "yoububl.image" (dict "image" .Values.web.image "root" $) | quote }}
+          imagePullPolicy: {{ .Values.web.image.pullPolicy }}
+          securityContext:
+            {{- include "yoububl.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: YOUBUBL_AUTH_DOMAIN
+              value: {{ .Values.web.config.auth.domain | quote }}
+            - name: YOUBUBL_AUTH_CLIENT_ID
+              value: {{ required "web.config.auth.clientId is required" .Values.web.config.auth.clientId | quote }}
+            - name: YOUBUBL_AUTH_AUDIENCE
+              value: {{ .Values.web.config.auth.audience | quote }}
+          # The entrypoint writes config.json and the security headers to
+          # /tmp; the nginx-unprivileged base keeps its pid and temp files
+          # there too (web/nginx.conf).
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.web.preStopSleepSeconds }}
+          {{- with .Values.web.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: {{ .Values.web.service.port }}
+      targetPort: http
+  selector:
+    {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 4 }}
+{{- if gt (int .Values.web.replicaCount) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "yoububl.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "yoububl.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+{{- end }}

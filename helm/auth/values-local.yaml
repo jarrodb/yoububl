@@ -1,0 +1,60 @@
+config:
+  issuer: "https://auth.yoububl.test/"
+  audience: "https://yoububl.test/api"
+  corsOrigins:
+    - "https://yoububl.test"
+    # Vite dev server (npm run dev) exchanges the code from this origin.
+    - "http://localhost:5173"
+
+  # Passwordless email, as on the real tenant. The mock accepts the code
+  # 123456. Google and Apple connections exist only on the real tenant.
+  connections:
+    - id: con_email
+      name: email
+      strategy: email
+      enabled_clients: [yoububl-web]
+
+  # The role lives in app_metadata.role, as on the real tenant. Roles are
+  # enforced from phase 2; the claim below carries it.
+  users:
+    - user_id: "email|dev_admin"
+      email: "admin@yoububl.test"
+      email_verified: true
+      name: "Dev Admin"
+      app_metadata:
+        role: "admin"
+    - user_id: "email|dev_moderator"
+      email: "moderator@yoububl.test"
+      email_verified: true
+      name: "Dev Moderator"
+      app_metadata:
+        role: "moderator"
+    - user_id: "email|dev_user"
+      email: "user@yoububl.test"
+      email_verified: true
+      name: "Dev User"
+    - user_id: "email|dev_user2"
+      email: "user2@yoububl.test"
+      email_verified: true
+      name: "Dev User Two"
+
+  clients:
+    - client_id: yoububl-web
+      name: yoububl web
+      app_type: spa
+      callbacks:
+        - "https://yoububl.test"
+        - "https://yoububl.test/callback"
+        - "http://localhost:5173"
+        - "http://localhost:5173/callback"
+
+  # The post-login Action as a declared claim: the role the API reads, under
+  # a fixed namespace, as infra/auth0 will set it on the real tenant.
+  actions:
+    post_login:
+      access_token_raw_claims:
+        "https://yoububl.com/role": "${user.app_metadata.role}"
+
+ingress:
+  enabled: true
+  host: "auth.yoububl.test"

@@ -1,0 +1,38 @@
+name: Release Helm Chart (OCI)
+
+on:
+  push:
+    tags: ['oci-v*']
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  release-chart:
+    name: Package & Push Helm Chart
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ${{ env.REGISTRY }} -u ${{ github.actor }} --password-stdin
+
+      - name: Extract version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#oci-v}" >> "$GITHUB_OUTPUT"
+
+      - name: Lint chart
+        run: |
+          helm lint helm/yoububl -f helm/yoububl/values.yaml -f helm/yoububl/ci/values-prod.yaml
+          helm lint helm/yoububl -f helm/yoububl/values.yaml -f helm/yoububl/values-local.yaml
+
+      - name: Package chart
+        run: helm package helm/yoububl --version ${{ steps.version.outputs.version }} --app-version ${{ steps.version.outputs.version }}
+
+      - name: Push to GHCR
+        run: helm push yoububl-${{ steps.version.outputs.version }}.tgz oci://${{ env.REGISTRY }}/jarrodb/yoububl

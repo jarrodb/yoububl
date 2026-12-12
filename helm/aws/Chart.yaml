@@ -1,0 +1,6 @@
+apiVersion: v2
+name: aws
+description: Local AWS for development (moto serves S3)
+type: application
+version: 0.1.0
+appVersion: "5.2.7"

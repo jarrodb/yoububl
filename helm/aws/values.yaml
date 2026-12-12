@@ -1,0 +1,36 @@
+# Local AWS for development only. Stage and prod use yoububl's AWS account
+# (infra/aws). Clients make the same S3 calls as in production and reach moto
+# through the gateway at moto.host, so the presigned URLs the api issues work
+# in the browser as well. moto keeps state in memory: a restart empties it,
+# and the bucket job below puts the bucket back (`tilt trigger aws`).
+
+accountId: "123456789012"
+region: us-east-2
+
+ingress:
+  gateway: public
+  gatewayNamespace: kube-system
+  httpsSectionName: https
+
+moto:
+  image:
+    repository: motoserver/moto
+    tag: "5.2.7"
+    digest: "sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219"
+    pullPolicy: IfNotPresent
+  host: aws.yoububl.test
+  port: 5000
+
+# The bucket yoububl's api and work use (YOUBUBL_S3_BUCKET). Its keys are
+# prefixes, so there is nothing to create for them; the api and work write:
+#   incoming/{source_id}   presigned uploads; expired after 24 hours
+#   originals/{source_id}  normalized uploads
+#   cleared/               cleared panels
+#   renders/               rendered memes, by meme ID and renderer version
+bucket:
+  name: yoububl-local
+  # Origins the browser may POST and GET from (presigned upload, images).
+  corsOrigins:
+    - https://yoububl.test
+    - http://localhost:5173
+  incomingExpiryDays: 1
