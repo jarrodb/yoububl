@@ -40,11 +40,15 @@ func (h *handlers) reportMeme(ctx context.Context, p memePath, body ReportReques
 	if utf8.RuneCountInString(note) > memes.MaxNote {
 		return apispec.NoContent{}, problem.Unprocessable("note_too_long", "The note is at most 500 characters.")
 	}
-	err = h.memes.AddReport(ctx, memes.Report{
+	hidden, err := h.memes.FileReport(ctx, memes.Report{
 		MemeShortID: p.ID, ReporterID: user.UserID, Moderator: user.IsModerator(), Reason: body.Reason, Note: note,
 	})
 	switch {
 	case err == nil:
+		// The reports hid the meme: its cached copies go, after the commit.
+		if hidden != nil {
+			h.purge(ctx, *hidden)
+		}
 		return apispec.NoContent{}, nil
 	case errors.Is(err, memes.ErrNotFound):
 		return apispec.NoContent{}, problem.NotFound()

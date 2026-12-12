@@ -38,6 +38,17 @@ api:
     existingSecret: ""
     secretKey: image-signing-key
     devKey: ""
+  # Cloudflare zone and API token (permission: Cache Purge), from an existing
+  # Secret, so a hidden meme drops out of the CDN's cache at once instead of
+  # within the hour. Sync one from AWS Secrets Manager through
+  # externalSecrets.secrets (the zone ID under zoneIdKey, the token under
+  # apiTokenKey). Both keys are optional: where the Secret or a key is missing,
+  # nothing is purged and the api says so at start. The local cluster has no
+  # CDN and sets nothing.
+  cloudflare:
+    existingSecret: yoububl-cloudflare
+    zoneIdKey: zone-id
+    apiTokenKey: api-token
   extraEnv: []
   resources:
     requests:

@@ -40,9 +40,11 @@ export function useRefetchOnReturn(refetch: () => void, awayMs: number = AWAY_MS
 
 /**
  * Keeps signed image URLs fresh: refetch on return after a long absence, and
- * once when an image fails to load. Put the returned handler on each img.
+ * once when an image fails to load. Put the returned handler on each img. It
+ * answers whether it asked for fresh URLs: false when it had already, which
+ * means the image is not served and the caller can say so.
  */
-export function useSignedImages(refetch: () => void): () => void {
+export function useSignedImages(refetch: () => void): () => boolean {
   const failed = useRef(false)
   const latest = useRef(refetch)
   useEffect(() => {
@@ -56,8 +58,9 @@ export function useSignedImages(refetch: () => void): () => void {
     }, []),
   )
   return useCallback(() => {
-    if (failed.current) return
+    if (failed.current) return false
     failed.current = true
     latest.current()
+    return true
   }, [])
 }

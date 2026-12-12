@@ -77,6 +77,8 @@ describe('AccountMenu', () => {
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'Boards' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Notifications' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'Account' })).toHaveFocus()
@@ -120,5 +122,34 @@ describe('AccountMenu', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
     expect(auth.logout).toHaveBeenCalledWith({ logoutParams: { returnTo: window.location.origin } })
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  describe('notifications and moderation', () => {
+    it('shows the unread count on the menu item and the button, and none when there are none', async () => {
+      const { unmount } = renderMenu(makeMe({ unread_notifications: 3 }))
+      expect(trigger()).toHaveAccessibleName(/3 unread notifications/)
+      await userEvent.click(trigger())
+      const item = screen.getByRole('menuitem', { name: /^Notifications/ })
+      expect(item).toHaveAccessibleName(/3 unread/)
+      expect(item).toHaveAttribute('href', '/account/notifications')
+      unmount()
+
+      renderMenu(makeMe({ unread_notifications: 0 }))
+      expect(trigger()).not.toHaveAccessibleName(/unread/)
+      await userEvent.click(trigger())
+      expect(screen.getByRole('menuitem', { name: 'Notifications' })).toBeInTheDocument()
+    })
+
+    it.each(['moderator', 'admin'] as const)('offers Moderation to a %s', async (role) => {
+      renderMenu(makeMe({ role }))
+      await userEvent.click(trigger())
+      expect(screen.getByRole('menuitem', { name: 'Moderation' })).toHaveAttribute('href', '/mod')
+    })
+
+    it('does not offer Moderation to anyone else', async () => {
+      renderMenu(makeMe({ role: 'user' }))
+      await userEvent.click(trigger())
+      expect(screen.queryByRole('menuitem', { name: 'Moderation' })).not.toBeInTheDocument()
+    })
   })
 })

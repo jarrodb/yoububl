@@ -582,6 +582,38 @@ func TestSeedReimportKeepsFeaturedAt(t *testing.T) {
 	assert.Equal(t, author, author2, "and sets the author to the system user")
 }
 
+func TestSeedReimportLeavesAnUnfeaturedMemeUnfeatured(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+	repo := memes.New(e.pool).WithClock(afterAccountAge)
+	mod := e.moderator(ctx, t, "moderator")
+	seed := memes.Seed{
+		Ref: "m1", SourceID: e.src.ID, RenderVersion: "v", ImageKey: "renders/seed/m1.png", Width: 400, Height: 300,
+		Content: memes.Content{Version: memes.ContentVersion, Areas: []memes.AreaText{{AreaID: e.src.AreaIDs[0], Text: "one"}}},
+	}
+	short, err := repo.UpsertSeed(ctx, seed)
+	require.NoError(t, err)
+	page, err := repo.List(ctx, nil, "", 10)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+
+	_, err = repo.UnfeatureMeme(ctx, mod.ID, short, "Not for Funnies.")
+	require.NoError(t, err)
+	seed.Content.Areas[0].Text = "edited"
+	again, err := repo.UpsertSeed(ctx, seed)
+	require.NoError(t, err)
+	assert.Equal(t, short, again)
+
+	got, err := repo.GetDetail(ctx, short, nil)
+	require.NoError(t, err)
+	assert.Nil(t, got.FeaturedAt, "a re-import does not put it back in Funnies")
+	assert.Equal(t, "edited", got.Content.Areas[0].Text, "though it updates the content")
+	page, err = repo.List(ctx, nil, "", 10)
+	require.NoError(t, err)
+	assert.Empty(t, page.Items)
+}
+
 func TestSystemUser(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

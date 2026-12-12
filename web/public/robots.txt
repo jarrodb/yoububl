@@ -5,3 +5,4 @@ Disallow: /api/
 Disallow: /boards
 Disallow: /b/
 Disallow: /join/
+Disallow: /mod

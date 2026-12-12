@@ -47,6 +47,14 @@ func (f fakeMemes) Get(_ context.Context, id string) (memes.Meme, error) {
 	return m, nil
 }
 
+func (f fakeMemes) GetForImage(ctx context.Context, id string) (memes.Meme, memes.ImageAccess, error) {
+	m, err := f.Get(ctx, id)
+	if err == nil && m.Board != nil {
+		return m, memes.ImageSigned, nil
+	}
+	return m, memes.ImagePublic, err
+}
+
 func (f fakeMemes) GetDetail(ctx context.Context, id string, _ *uuid.UUID) (memes.Detail, error) {
 	m, err := f.Get(ctx, id)
 	if err != nil {

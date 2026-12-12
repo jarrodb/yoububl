@@ -73,6 +73,20 @@ spec:
                 secretKeyRef:
                   name: {{ include "yoububl.imageSigningSecret" . }}
                   key: {{ .Values.api.imageSigning.secretKey }}
+            {{- with .Values.api.cloudflare.existingSecret }}
+            - name: YOUBUBL_CLOUDFLARE_ZONE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.api.cloudflare.zoneIdKey }}
+                  optional: true
+            - name: YOUBUBL_CLOUDFLARE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.api.cloudflare.apiTokenKey }}
+                  optional: true
+            {{- end }}
             - name: YOUBUBL_LOG_LEVEL
               value: {{ .Values.api.config.logLevel | quote }}
             {{- include "yoububl.s3Env" . | nindent 12 }}

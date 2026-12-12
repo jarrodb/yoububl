@@ -10,6 +10,7 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/apispec"
 	"github.com/jarrodb/yoububl/api/internal/build"
 	"github.com/jarrodb/yoububl/api/internal/problem"
+	"github.com/jarrodb/yoububl/api/internal/purge"
 	"github.com/jarrodb/yoububl/api/internal/render"
 	"github.com/jarrodb/yoububl/api/internal/wordfilter"
 )
@@ -29,6 +30,7 @@ type handlers struct {
 	wasmDir string
 
 	filter    *wordfilter.Filter
+	purger    purge.Purger
 	signer    imageSigner
 	publicURL string
 

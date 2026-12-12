@@ -371,13 +371,19 @@ e2e *args: _context-guard _web-deps
     # run kubectl, so the aged e2e account is backdated here, on the host
     # (see e2e-age). A missing account is skipped: its spec creates it, and the
     # next run finds it aged.
-    just e2e-age "${E2E_AGED_HANDLE:-e2eaged}" 48 || echo "e2e-age: skipped"
+    # e2eaged is the Funnies spec's submitter, e2eauthor the moderation spec's (a day's three
+    # submissions each, cleared here), and e2emod the moderator, whose report weighs 3.
+    for handle in ${E2E_AGED_HANDLE:-e2eaged} ${E2E_AGED_AUTHOR:-e2eauthor} ${E2E_AGED_MODERATOR:-e2emod}; do
+        just e2e-age "$handle" 48 || echo "e2e-age: skipped $handle"
+    done
     docker run --rm --network host --ipc host \
         --add-host {{ domain_dev }}:{{ gateway_ip }} --add-host auth.{{ domain_dev }}:{{ gateway_ip }} \
         --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -v "$PWD/web:/work" -w /work \
         -e YOUBUBL_GATEWAY_IP={{gateway_ip}} -e YOUBUBL_WEB_URL=https://{{domain_dev}} \
         -e E2E_AGED_HANDLE="${E2E_AGED_HANDLE:-e2eaged}" \
+        -e E2E_AGED_AUTHOR="${E2E_AGED_AUTHOR:-e2eauthor}" \
+        -e E2E_AGED_MODERATOR="${E2E_AGED_MODERATOR:-e2emod}" \
         "$PLAYWRIGHT_IMAGE" npx playwright test {{args}}
 
 # Backdate an e2e account's creation by HOURS (never forward), so it passes

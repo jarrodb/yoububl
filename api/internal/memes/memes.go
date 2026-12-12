@@ -180,6 +180,9 @@ type Detail struct {
 	// Submission is the author's request to join Funnies, set only when the
 	// read was made for the author.
 	Submission *Submission
+	// Moderation is what a moderator did to a hidden or removed meme, set
+	// only when the read was made for the author.
+	Moderation *Moderation
 	// Restricted marks an item of ListMine for a board meme whose author is no
 	// longer a member: only ShortID, Status, CreatedAt and Board are set.
 	Restricted bool
@@ -187,6 +190,12 @@ type Detail struct {
 	// published, has an image, and its panel is still approved. An author
 	// still reads a meme that is not.
 	Available bool
+	// ImageAvailable is whether the image of the meme can be fetched by the
+	// reader the read was made for, with the URL the API gives them: it has one,
+	// and its panel is approved, unless the meme is hidden or removed, whose
+	// author and moderators read it all the same. False for a published meme
+	// whose panel was withdrawn.
+	ImageAvailable bool
 }
 
 // SourceRef is the credit and link a meme carries from its source.
@@ -196,6 +205,25 @@ type SourceRef struct {
 	Artist    string
 	CircaYear *int
 	SourceURL string
+}
+
+// Moderation is the latest hide, removal or automatic hide of a meme, and the
+// appeal made against it.
+type Moderation struct {
+	// ActionID identifies the action, which an appeal names.
+	ActionID  uuid.UUID
+	Action    string
+	Reason    *string
+	At        time.Time
+	Appeal    *AppealInfo
+	CanAppeal bool
+}
+
+// AppealInfo is an author's appeal of a moderation action.
+type AppealInfo struct {
+	Status         string
+	DecisionReason *string
+	CreatedAt      time.Time
 }
 
 // Submission is a request for a meme to join Funnies.
@@ -373,6 +401,63 @@ func (r *Repo) Get(ctx context.Context, shortID string) (Meme, error) {
 	return m, nil
 }
 
+// ImageAccess is who may fetch a meme's image.
+type ImageAccess int
+
+// What a meme's image needs of the request.
+const (
+	// ImageNone is a meme with no image to serve: its panel was withdrawn.
+	ImageNone ImageAccess = iota
+	// ImageSigned is a meme only some readers may see (a board meme, a hidden
+	// or removed one): the request must carry the signature those readers get.
+	ImageSigned
+	// ImagePublic is a published meme of the link lane.
+	ImagePublic
+)
+
+// GetForImage returns a meme by short ID with a stored image, whatever its
+// status or lane, and what its image needs of a request. It checks no viewer:
+// the image handler serves a public image to anyone and a signed one to a
+// request that carries the signature the meme's reader was given.
+func (r *Repo) GetForImage(ctx context.Context, shortID string) (Meme, ImageAccess, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+memeColumns("NULL::uuid")+`, b.short_id, b.name,
+		       CASE WHEN m.status NOT IN ('published', 'hidden', 'removed') THEN 0
+		            WHEN m.status = 'published' AND s.status <> 'approved' THEN 0
+		            WHEN m.status = 'published' AND m.board_id IS NULL THEN 2
+		            ELSE 1 END
+		FROM memes m JOIN sources s ON s.id = m.source_id
+		LEFT JOIN boards b ON b.id = m.board_id
+		WHERE m.short_id = $1 AND m.image_key IS NOT NULL`, shortID)
+	if err != nil {
+		return Meme{}, ImageNone, fmt.Errorf("get meme for image: %w", err)
+	}
+	type row struct {
+		m      Meme
+		access ImageAccess
+	}
+	got, err := pgx.CollectExactlyOneRow(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		var boardID, boardName *string
+		var access int
+		err := r.Scan(&x.m.ID, &x.m.ShortID, &x.m.Width, &x.m.Height, &x.m.ImageKey, &x.m.PublishedAt, &x.m.FeaturedAt,
+			&x.m.Source.ShortID, &x.m.Source.Title, &x.m.Source.Artist, &x.m.Source.CircaYear, &x.m.Source.SourceURL,
+			&x.m.Likes, &x.m.Liked, &x.m.AuthorID, &boardID, &boardName, &access)
+		x.access = ImageAccess(access)
+		if boardID != nil && boardName != nil {
+			x.m.Board = &BoardRef{ShortID: *boardID, Name: *boardName}
+		}
+		return x, err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Meme{}, ImageNone, ErrNotFound
+	}
+	if err != nil {
+		return Meme{}, ImageNone, fmt.Errorf("get meme for image: %w", err)
+	}
+	return got.m, got.access, nil
+}
+
 // Seed is one example meme of the seed library.
 type Seed struct {
 	Ref           string
@@ -385,7 +470,8 @@ type Seed struct {
 
 // UpsertSeed writes a seed meme as published and featured, keyed by Ref, and
 // owned by the system user. A re-import updates its content and image and
-// keeps its short ID, publish time and first featured time.
+// keeps its short ID, publish time and featured time as they are: one a
+// moderator took out of Funnies stays out.
 func (r *Repo) UpsertSeed(ctx context.Context, s Seed) (string, error) {
 	content, err := json.Marshal(s.Content)
 	if err != nil {
@@ -401,7 +487,7 @@ func (r *Repo) UpsertSeed(ctx context.Context, s Seed) (string, error) {
 		    source_id = EXCLUDED.source_id, content = EXCLUDED.content,
 		    render_version = EXCLUDED.render_version, image_key = EXCLUDED.image_key,
 		    width = EXCLUDED.width, height = EXCLUDED.height,
-		    author_id = EXCLUDED.author_id, featured_at = coalesce(memes.featured_at, EXCLUDED.featured_at),
+		    author_id = EXCLUDED.author_id,
 		    updated_at = now()
 		RETURNING short_id`,
 		s.SourceID, content, s.RenderVersion, s.ImageKey, s.Width, s.Height, s.Ref).Scan(&short)

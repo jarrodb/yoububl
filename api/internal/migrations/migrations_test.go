@@ -33,7 +33,7 @@ func TestUpDownUp(t *testing.T) {
 
 	n, err := migrations.Up(ctx, sqlDB)
 	require.NoError(t, err)
-	assert.Equal(t, 7, n)
+	assert.Equal(t, 8, n)
 	assert.True(t, citext())
 
 	n, err = migrations.Up(ctx, sqlDB)
@@ -48,7 +48,7 @@ func TestUpDownUp(t *testing.T) {
 
 	n, err = migrations.Up(ctx, sqlDB)
 	require.NoError(t, err)
-	assert.Equal(t, 7, n)
+	assert.Equal(t, 8, n)
 }
 
 func TestCheckCurrent(t *testing.T) {
@@ -176,4 +176,81 @@ func TestBoardsMigrationDownRemovesBoardMemes(t *testing.T) {
 
 	_, err = p.Up(ctx)
 	require.NoError(t, err, "and up again")
+}
+
+func TestModerationMigrationBackfillsAutoHides(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := testdb.NewEmpty(t)
+	sqlDB := pool.Stdlib()
+	defer sqlDB.Close() //nolint:errcheck // adapter only
+
+	p, err := migrations.Provider(sqlDB)
+	require.NoError(t, err)
+	_, err = p.UpTo(ctx, 7)
+	require.NoError(t, err)
+
+	var src, author, reporter string
+	require.NoError(t, pool.QueryRow(ctx, `
+		INSERT INTO sources (status, original_key, width, height, title, rights)
+		VALUES ('approved', 'o.png', 1, 1, 't', 'public_domain') RETURNING id`).Scan(&src))
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users (issuer, subject) VALUES ('https://a/', 'author') RETURNING id`).Scan(&author))
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users (issuer, subject) VALUES ('https://a/', 'reporter') RETURNING id`).Scan(&reporter))
+	meme := func(key, status string, hiddenReason *string) string {
+		var id string
+		require.NoError(t, pool.QueryRow(ctx, `
+			INSERT INTO memes (source_id, author_id, content, render_version, image_key, width, height, status, hidden_reason, updated_at)
+			VALUES ($1, $2, '{}', 'v', $3, 1, 1, $4, $5, '2026-02-03T04:05:06Z') RETURNING id`, src, author, key, status, hiddenReason).Scan(&id))
+		return id
+	}
+	reports := "reports"
+	report := func(memeID, status string) {
+		_, err := pool.Exec(ctx, `INSERT INTO reports (meme_id, reporter_id, reason, weight, status) VALUES ($1, $2, 'spam', 3, $3)`, memeID, reporter, status)
+		require.NoError(t, err)
+	}
+	hiddenOpen := meme("hidden-open.png", "hidden", &reports)
+	report(hiddenOpen, "open")
+	// Hidden by reports whose reporters have since deleted their accounts: no
+	// report rows are left.
+	hiddenNoRows := meme("hidden-no-rows.png", "hidden", &reports)
+	// Not hidden by reports: a pruned seed, and a hide with another reason.
+	_ = meme("hidden-pruned.png", "hidden", nil)
+	other := "something else"
+	hiddenOther := meme("hidden-other.png", "hidden", &other)
+	report(hiddenOther, "open")
+	publishedOpen := meme("published-open.png", "published", nil)
+	report(publishedOpen, "open")
+
+	_, err = p.Up(ctx)
+	require.NoError(t, err)
+
+	rows, err := pool.Query(ctx, `SELECT meme_id, action, actor_id, reason, created_at = '2026-02-03T04:05:06Z' FROM moderation_actions`)
+	require.NoError(t, err)
+	defer rows.Close()
+	got := map[string]bool{}
+	for rows.Next() {
+		var memeID, action string
+		var actor *string
+		var reason *string
+		var dated bool
+		require.NoError(t, rows.Scan(&memeID, &action, &actor, &reason, &dated))
+		got[memeID] = true
+		assert.Equal(t, "auto_hide", action)
+		assert.Nil(t, actor, "the system")
+		require.NotNil(t, reason)
+		assert.Equal(t, "reports", *reason)
+		assert.True(t, dated, "dated when it was hidden")
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, map[string]bool{hiddenOpen: true, hiddenNoRows: true}, got, "the memes the reports hid, whether or not the reports are still there")
+
+	for _, id := range []string{hiddenOpen, hiddenNoRows} {
+		var current bool
+		require.NoError(t, pool.QueryRow(ctx, `
+			SELECT m.moderation_action_id = ma.id FROM memes m JOIN moderation_actions ma ON ma.meme_id = m.id WHERE m.id = $1`, id).Scan(&current))
+		assert.True(t, current, "the backfilled action is the meme's current one, so its author can appeal it")
+	}
+	var others int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM memes WHERE moderation_action_id IS NOT NULL AND id NOT IN ($1, $2)`, hiddenOpen, hiddenNoRows).Scan(&others))
+	assert.Zero(t, others)
 }

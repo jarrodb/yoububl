@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { Link } from 'react-router'
 import { fetchBoardMemes } from '../../api/boards'
 import { usePaged } from '../../api/paged'
-import { GRID_SIZES, imageFallback, imageSrcSet, memePath } from '../../api/saved'
+import { GRID_SIZES, canShowImage, imageFallback, imageSrcSet, memePath } from '../../api/saved'
 import type { MemeDetail } from '../../api/saved'
 import { creditLine } from '../../api/sources'
 import { EmptyState } from '../../shell/EmptyState'
@@ -54,7 +54,7 @@ export function BoardMemes({ boardId }: { boardId: string }) {
                   className="feed-panel"
                   aria-label={`Open meme by ${by}, ${formatDate(m.created_at)}`}
                 >
-                  {m.available ? (
+                  {canShowImage(m) ? (
                     <img
                       className="feed-image"
                       src={imageFallback(m.image)}

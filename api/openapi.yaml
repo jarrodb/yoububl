@@ -736,6 +736,83 @@ paths:
       summary: The caller's memes
       tags:
         - me
+  /api/v1/me/notifications:
+    get:
+      description: What moderators did that concerns the caller, newest first, in cursor pages.
+      operationId: listNotifications
+      parameters:
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+          description: One page of notifications.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+      security:
+        - bearerAuth: []
+      summary: The caller's notifications
+      tags:
+        - me
+  /api/v1/me/notifications/read:
+    post:
+      description: Marks the given notifications of the caller read, 1 to 100 IDs, usually those of the page shown. IDs that are not the caller's are ignored. Doing it again changes nothing.
+      operationId: markNotificationsRead
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkReadRequest'
+        required: true
+      responses:
+        "204":
+          description: They are read.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+      security:
+        - bearerAuth: []
+      summary: Mark notifications read
+      tags:
+        - me
   /api/v1/memes:
     get:
       description: The featured memes, newest featured first, shuffled (order=mix) or most liked first (order=top), in cursor pages. A meme only its link shows is not listed. liked is the caller's; the answer depends on who asks, so it is not cached.
@@ -943,9 +1020,70 @@ paths:
       summary: Get a meme
       tags:
         - memes
+  /api/v1/memes/{id}/appeal:
+    post:
+      description: The author of a hidden or removed meme appeals the latest hide, removal or automatic hide, once per action. A suspended author may.
+      operationId: appealMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppealRequest'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemeAppeal'
+          description: The appeal is pending.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, or it is not published (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: This action was already appealed (already_appealed), or another has replaced it (stale, state superseded).
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The note is not 1 to 500 characters (bad_note), or the meme is not hidden or removed (not_appealable).
+      security:
+        - bearerAuth: []
+      summary: Appeal a moderation action
+      tags:
+        - memes
   /api/v1/memes/{id}/image:
     get:
-      description: The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone. A board meme's image needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store. Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.
+      description: 'The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A published meme of the link lane is public. A board meme''s image, and a hidden or removed meme''s, needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store; only a meme''s author, its board''s members and moderators are given that URL. A published meme whose panel was withdrawn has no image: 404. Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.'
       operationId: getMemeImage
       parameters:
         - description: Short public ID.
@@ -1242,6 +1380,799 @@ paths:
       summary: Submit a meme to Funnies
       tags:
         - memes
+  /api/v1/mod/actions:
+    get:
+      description: Every moderator action and every automatic hide, newest first.
+      operationId: listModActions
+      parameters:
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModActionList'
+          description: One page of the log.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+      security:
+        - bearerAuth: []
+      summary: The moderation log
+      tags:
+        - moderation
+  /api/v1/mod/appeals:
+    get:
+      description: Appeals waiting for a moderator, oldest first, with the action appealed and the meme.
+      operationId: listModAppeals
+      parameters:
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModAppealList'
+          description: One page of appeals.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+      security:
+        - bearerAuth: []
+      summary: Pending appeals
+      tags:
+        - moderation
+  /api/v1/mod/appeals/{id}/decide:
+    post:
+      description: 'uphold keeps the moderation; reverse restores the meme. The reason is required and the author is told. A decision is final: an appeal not pending is 409 stale.'
+      operationId: decideAppeal
+      parameters:
+        - description: The appeal's ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The appeal's ID.
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideRequest'
+        required: true
+      responses:
+        "204":
+          description: The appeal is decided.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Decide an appeal
+      tags:
+        - moderation
+  /api/v1/mod/counts:
+    get:
+      description: How many submissions, reported memes and appeals wait, for the tab badges.
+      operationId: getModCounts
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModCounts'
+          description: The counts.
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+      security:
+        - bearerAuth: []
+      summary: Queue sizes
+      tags:
+        - moderation
+  /api/v1/mod/memes/{id}/hide:
+    post:
+      description: Hides a published meme, closes its open reports, tells its author and drops its cached copies. It keeps its place in Funnies.
+      operationId: hideMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+        required: true
+      responses:
+        "204":
+          description: The meme is hidden.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Hide a meme
+      tags:
+        - moderation
+  /api/v1/mod/memes/{id}/remove:
+    post:
+      description: 'Removes a published or hidden meme. Its stored images stay: only an appeal brings it back.'
+      operationId: removeMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+        required: true
+      responses:
+        "204":
+          description: The meme is removed.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Remove a meme
+      tags:
+        - moderation
+  /api/v1/mod/memes/{id}/restore:
+    post:
+      description: 'Publishes a hidden or removed meme again, or dismisses the open reports of a published one. Either way the open reports close. from is the status the moderator saw: a meme in another status now is 409 stale, with that status in state. The author is told only when the status changed. A published meme with no open reports is 409 stale.'
+      operationId: restoreMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreRequest'
+        required: true
+      responses:
+        "204":
+          description: The meme is restored, or its reports are dismissed.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Restore a meme
+      tags:
+        - moderation
+  /api/v1/mod/memes/{id}/unfeature:
+    post:
+      description: Clears the meme's place in Funnies; it stays a link meme. The author is told and its cached copies dropped.
+      operationId: unfeatureMeme
+      parameters:
+        - description: Short public ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Short public ID.
+            pattern: ^[A-Za-z0-9_-]{8}$
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+        required: true
+      responses:
+        "204":
+          description: The meme is out of Funnies.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Take a meme out of Funnies
+      tags:
+        - moderation
+  /api/v1/mod/reports:
+    get:
+      description: 'Memes with open reports: the heaviest first, then the one with the oldest open report. Each item lists the open reports.'
+      operationId: listModReports
+      parameters:
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModReportList'
+          description: One page of reported memes.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+      security:
+        - bearerAuth: []
+      summary: Reported memes
+      tags:
+        - moderation
+  /api/v1/mod/submissions:
+    get:
+      description: Submissions waiting for a moderator, oldest first, in cursor pages, each with its meme as a moderator sees it.
+      operationId: listModSubmissions
+      parameters:
+        - description: A next_cursor from the previous page.
+          in: query
+          name: cursor
+          schema:
+            description: A next_cursor from the previous page.
+            type:
+              - "null"
+              - string
+        - description: Page size, 24 when absent.
+          in: query
+          name: limit
+          schema:
+            description: Page size, 24 when absent.
+            maximum: 100
+            minimum: 1
+            type:
+              - "null"
+              - integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModSubmissionList'
+          description: One page of submissions.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+      security:
+        - bearerAuth: []
+      summary: Pending submissions
+      tags:
+        - moderation
+  /api/v1/mod/submissions/{id}/approve:
+    post:
+      description: Features the submitted meme. The submission must be pending, and the meme still published, in the link lane, from an approved panel, with an author who is not suspended; anything else is 409 stale and the submission stays pending. The author is notified.
+      operationId: approveSubmission
+      parameters:
+        - description: The submission's ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The submission's ID.
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: The meme is in Funnies.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+      security:
+        - bearerAuth: []
+      summary: Approve a submission
+      tags:
+        - moderation
+  /api/v1/mod/submissions/{id}/reject:
+    post:
+      description: Rejects a pending submission with a reason, which the author is told. The meme stays a link meme and cannot be submitted again.
+      operationId: rejectSubmission
+      parameters:
+        - description: The submission's ID.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The submission's ID.
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+        required: true
+      responses:
+        "204":
+          description: The submission is rejected.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Reject a submission
+      tags:
+        - moderation
+  /api/v1/mod/users/{handle}/suspend:
+    post:
+      description: A suspended user can sign in and read, not write. Their memes stay. Moderators and admins, and the caller, cannot be suspended (protected_user).
+      operationId: suspendUser
+      parameters:
+        - description: The user's handle.
+          in: path
+          name: handle
+          required: true
+          schema:
+            description: The user's handle.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+        required: true
+      responses:
+        "204":
+          description: The user is suspended.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is not a moderator (not_moderator), is suspended (suspended), or the user is protected (protected_user).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Suspend a user
+      tags:
+        - moderation
+  /api/v1/mod/users/{handle}/unsuspend:
+    post:
+      description: The reason is optional.
+      operationId: unsuspendUser
+      parameters:
+        - description: The user's handle.
+          in: path
+          name: handle
+          required: true
+          schema:
+            description: The user's handle.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptionalReasonRequest'
+        required: true
+      responses:
+        "204":
+          description: The suspension is lifted.
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: A parameter is not valid (bad_request).
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No valid token (unauthorized).
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: No such meme, submission, appeal or user (not_found).
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: 'The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.'
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+      security:
+        - bearerAuth: []
+      summary: Lift a suspension
+      tags:
+        - moderation
   /api/v1/render/{version}/{file}:
     get:
       description: The WebAssembly build of the render package, and Go's loader for it. Only the running render version is served. Responses revalidate (ETag), since a toolchain change can alter the files without changing pixels.
@@ -1522,6 +2453,21 @@ components:
         - style
         - text
       type: object
+    AppealRequest:
+      properties:
+        action_id:
+          description: The action the author was shown (moderation.action_id). If another has replaced it, the appeal is refused (409 stale, state superseded).
+          format: uuid
+          type: string
+        note:
+          description: 1 to 500 characters after trimming, no control characters.
+          maxLength: 500
+          minLength: 1
+          type: string
+      required:
+        - action_id
+        - note
+      type: object
     AreaView:
       properties:
         id:
@@ -1677,6 +2623,22 @@ components:
         - url
         - expires_at
       type: object
+    DecideRequest:
+      properties:
+        decision:
+          description: uphold keeps the moderation; reverse restores the meme.
+          enum:
+            - uphold
+            - reverse
+          type: string
+        reason:
+          maxLength: 300
+          minLength: 1
+          type: string
+      required:
+        - decision
+        - reason
+      type: object
     FieldError:
       properties:
         detail:
@@ -1759,6 +2721,20 @@ components:
         - likes
         - liked
       type: object
+    MarkReadRequest:
+      properties:
+        ids:
+          description: 'The caller''s own notification IDs, 1 to 100: usually those of the page shown. Others'' are ignored.'
+          items:
+            type: string
+          maxItems: 100
+          minItems: 1
+          type:
+            - array
+            - "null"
+      required:
+        - ids
+      type: object
     Me:
       properties:
         created_at:
@@ -1791,6 +2767,9 @@ components:
             - active
             - suspended
           type: string
+        unread_notifications:
+          description: Notifications from moderators not yet marked read.
+          type: integer
       required:
         - id
         - handle
@@ -1798,6 +2777,7 @@ components:
         - status
         - created_at
         - handle_changeable_at
+        - unread_notifications
       type: object
     Member:
       properties:
@@ -1829,6 +2809,26 @@ components:
             - "null"
       required:
         - items
+      type: object
+    MemeAppeal:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        decision_reason:
+          type:
+            - "null"
+            - string
+        status:
+          enum:
+            - pending
+            - upheld
+            - reversed
+          type: string
+      required:
+        - status
+        - decision_reason
+        - created_at
       type: object
     MemeAreaText:
       properties:
@@ -1924,6 +2924,9 @@ components:
         image:
           description: Path of the rendered PNG. Add &w=480, 960 or 1200 for a JPEG of that width.
           type: string
+        image_available:
+          description: 'The image URL in this response can be fetched: the meme has an image and, unless it is hidden or removed, its panel is still approved. False for a published meme whose panel was withdrawn.'
+          type: boolean
         liked:
           description: The caller likes it; false when signed out.
           type: boolean
@@ -1933,6 +2936,13 @@ components:
         mine:
           description: The caller made it; false when signed out.
           type: boolean
+        moderation:
+          anyOf:
+            - type: "null"
+            - $ref: '#/components/schemas/MemeModeration'
+              type: object
+          description: What a moderator did to the meme and the appeal against it; set only for the author of a hidden or removed meme.
+          type: object
         parent_id:
           description: The meme this one remixes; null for none, or when that meme is no longer published.
           type:
@@ -1969,9 +2979,11 @@ components:
         - author
         - parent_id
         - featured
+        - moderation
         - submission
         - board
         - status
+        - image_available
         - available
         - hidden_reason
         - created_at
@@ -2007,6 +3019,44 @@ components:
             - string
       required:
         - items
+      type: object
+    MemeModeration:
+      properties:
+        action:
+          description: 'auto_hide: the reports hid it, with no moderator.'
+          enum:
+            - hide
+            - remove
+            - auto_hide
+          type: string
+        action_id:
+          description: 'The action, which an appeal names: it must still be the current one.'
+          format: uuid
+          type: string
+        appeal:
+          anyOf:
+            - type: "null"
+            - $ref: '#/components/schemas/MemeAppeal'
+              type: object
+          description: The author's appeal of this action; null before one is made.
+          type: object
+        at:
+          format: date-time
+          type: string
+        can_appeal:
+          description: No appeal was made of this action yet.
+          type: boolean
+        reason:
+          type:
+            - "null"
+            - string
+      required:
+        - action_id
+        - action
+        - reason
+        - at
+        - appeal
+        - can_appeal
       type: object
     MemeSourceRef:
       properties:
@@ -2083,6 +3133,273 @@ components:
         - likes
         - liked
       type: object
+    ModActionItem:
+      properties:
+        action:
+          enum:
+            - approve
+            - reject
+            - hide
+            - restore
+            - remove
+            - unfeature
+            - suspend
+            - unsuspend
+            - auto_hide
+          type: string
+        actor_handle:
+          description: Null for the system, or once the moderator's account is gone.
+          type:
+            - "null"
+            - string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        meme_id:
+          description: The meme's short ID; null for none, or once it is gone.
+          type:
+            - "null"
+            - string
+        meme_status:
+          description: 'published, hidden or removed: the meme''s status now; null when the entry names no meme or it is gone. A hidden or removed meme can be restored.'
+          type:
+            - "null"
+            - string
+        reason:
+          type:
+            - "null"
+            - string
+        target_handle:
+          type:
+            - "null"
+            - string
+      required:
+        - id
+        - action
+        - actor_handle
+        - meme_id
+        - target_handle
+        - meme_status
+        - reason
+        - created_at
+      type: object
+    ModActionList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ModActionItem'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
+    ModActionRef:
+      properties:
+        action:
+          enum:
+            - hide
+            - remove
+            - auto_hide
+          type: string
+        actor_handle:
+          description: Null for the system (auto_hide).
+          type:
+            - "null"
+            - string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        reason:
+          type:
+            - "null"
+            - string
+      required:
+        - id
+        - action
+        - reason
+        - actor_handle
+        - created_at
+      type: object
+    ModAppealItem:
+      properties:
+        action:
+          $ref: '#/components/schemas/ModActionRef'
+        created_at:
+          format: date-time
+          type: string
+        id:
+          description: The appeal's ID, for decide.
+          format: uuid
+          type: string
+        meme:
+          $ref: '#/components/schemas/MemeDetail'
+        note:
+          type: string
+      required:
+        - id
+        - note
+        - created_at
+        - action
+        - meme
+      type: object
+    ModAppealList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ModAppealItem'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
+    ModCounts:
+      properties:
+        appeals:
+          description: Pending appeals.
+          type: integer
+        reports:
+          description: Memes with open reports.
+          type: integer
+        submissions:
+          description: Pending submissions.
+          type: integer
+      required:
+        - submissions
+        - reports
+        - appeals
+      type: object
+    ModReportEntry:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        note:
+          type:
+            - "null"
+            - string
+        reason:
+          enum:
+            - hateful
+            - sexual
+            - harassment
+            - spam
+            - other
+          type: string
+        reporter:
+          description: The reporter's handle; null while they have none.
+          type:
+            - "null"
+            - string
+      required:
+        - reason
+        - note
+        - reporter
+        - created_at
+      type: object
+    ModReportItem:
+      properties:
+        meme:
+          $ref: '#/components/schemas/MemeDetail'
+        open_weight:
+          description: The summed weight of the open reports; 3 hides a meme.
+          type: integer
+        reports:
+          description: The open reports, oldest first.
+          items:
+            $ref: '#/components/schemas/ModReportEntry'
+          type:
+            - array
+            - "null"
+      required:
+        - meme
+        - open_weight
+        - reports
+      type: object
+    ModReportList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ModReportItem'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
+    ModSubmissionItem:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          description: The submission's ID, for approve and reject.
+          format: uuid
+          type: string
+        meme:
+          $ref: '#/components/schemas/MemeDetail'
+          description: 'As a moderator sees it: every status and lane.'
+        submitter:
+          $ref: '#/components/schemas/ModUser'
+      required:
+        - id
+        - created_at
+        - submitter
+        - meme
+      type: object
+    ModSubmissionList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ModSubmissionItem'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
+    ModUser:
+      properties:
+        account_created_at:
+          description: When the account was made; its age is the time since.
+          format: date-time
+          type: string
+        handle:
+          description: Null while the user has none.
+          type:
+            - "null"
+            - string
+      required:
+        - handle
+        - account_created_at
+      type: object
     MyMemeItem:
       oneOf:
         - $ref: '#/components/schemas/MemeDetail'
@@ -2104,6 +3421,68 @@ components:
       required:
         - items
       type: object
+    NotificationItem:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        kind:
+          enum:
+            - submission_approved
+            - submission_rejected
+            - meme_hidden
+            - meme_removed
+            - meme_restored
+            - meme_unfeatured
+            - appeal_upheld
+            - appeal_reversed
+            - account_suspended
+            - account_unsuspended
+          type: string
+        meme_id:
+          description: The meme's short ID; null for none, or once it is gone.
+          type:
+            - "null"
+            - string
+        read:
+          type: boolean
+        reason:
+          type:
+            - "null"
+            - string
+      required:
+        - id
+        - kind
+        - meme_id
+        - reason
+        - created_at
+        - read
+      type: object
+    NotificationList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/NotificationItem'
+          type:
+            - array
+            - "null"
+        next_cursor:
+          description: Pass as cursor for the next page; absent on the last page.
+          type:
+            - "null"
+            - string
+      required:
+        - items
+      type: object
+    OptionalReasonRequest:
+      properties:
+        reason:
+          maxLength: 300
+          type: string
+      type: object
     Problem:
       description: RFC 9457 problem detail.
       properties:
@@ -2122,6 +3501,9 @@ components:
         instance:
           description: urn:request:<id>, the request's id; quote it when reporting a problem.
           type: string
+        state:
+          description: 'With stale: the state the target is in now, such as hidden or pending.'
+          type: string
         status:
           type: integer
         title:
@@ -2132,6 +3514,16 @@ components:
         - type
         - title
         - status
+      type: object
+    ReasonRequest:
+      properties:
+        reason:
+          description: 1 to 300 characters after trimming, no control characters.
+          maxLength: 300
+          minLength: 1
+          type: string
+      required:
+        - reason
       type: object
     ReportRequest:
       properties:
@@ -2149,6 +3541,21 @@ components:
           type: string
       required:
         - reason
+      type: object
+    RestoreRequest:
+      properties:
+        from:
+          description: 'The status the moderator saw. If the meme is in another now, nothing is done (409 stale): a dismissal opened on a published meme cannot publish one another moderator removed.'
+          enum:
+            - published
+            - hidden
+            - removed
+          type: string
+        reason:
+          maxLength: 300
+          type: string
+      required:
+        - from
       type: object
     RestrictedMeme:
       properties:

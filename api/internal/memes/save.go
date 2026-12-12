@@ -50,37 +50,71 @@ func isMember(board, v string) string {
 // parent's short ID shows only when the viewer may see the parent: the same
 // condition as for any meme, on the parent and its source. The last column is whether the viewer
 // may see the meme at all, which only ListMine reads.
-func detailSelect(v string) string {
+func detailSelect(v string) string { return detailSelectAs(v, false) }
+
+// detailSelectAs is detailSelect, and with all set reads every meme whoever
+// the viewer is, as a moderator does: nothing is restricted.
+func detailSelectAs(v string, all bool) string {
+	canView := viewableBy(v)
+	if all {
+		canView = "true"
+	}
 	return `SELECT m.id, m.short_id, m.width, m.height, coalesce(m.image_key, ''), coalesce(m.published_at, m.created_at), m.featured_at,
 	s.short_id, s.title, s.artist, s.circa_year, s.source_url,
 	m.content, m.author_id, u.handle,
 	CASE WHEN ` + viewableAs("p", "ps", v) + ` THEN p.short_id END,
 	m.status, m.hidden_reason, m.created_at,
-	` + publicMeme + `, b.short_id, b.name, ` + viewableBy(v) + `,
+	` + publicMeme + `, b.short_id, b.name, ` + canView + `,
+	(m.image_key IS NOT NULL AND (m.status IN ('hidden', 'removed') OR s.status = 'approved')),
 	` + likeColumns(v) + `,
 	CASE WHEN m.author_id = ` + v + ` THEN sub.status END, CASE WHEN m.author_id = ` + v + ` THEN sub.reason END,
-	CASE WHEN m.author_id = ` + v + ` THEN sub.created_at END
+	CASE WHEN m.author_id = ` + v + ` THEN sub.created_at END,
+	` + moderationColumns(v) + `
 	FROM memes m JOIN sources s ON s.id = m.source_id
 	LEFT JOIN users u ON u.id = m.author_id
 	LEFT JOIN memes p ON p.id = m.parent_id
 	LEFT JOIN sources ps ON ps.id = p.source_id
 	LEFT JOIN boards b ON b.id = m.board_id
-	LEFT JOIN submissions sub ON sub.meme_id = m.id`
+	LEFT JOIN submissions sub ON sub.meme_id = m.id
+	LEFT JOIN moderation_actions la ON la.id = m.moderation_action_id AND m.status IN ('hidden', 'removed')
+	LEFT JOIN appeals ap ON ap.action_id = la.id`
+}
+
+// moderationColumns are the latest hide, remove or auto_hide of a hidden or
+// removed meme and its appeal, for the meme's author only.
+func moderationColumns(v string) string {
+	own := `m.author_id = ` + v
+	return `CASE WHEN ` + own + ` THEN la.id END, CASE WHEN ` + own + ` THEN la.action END, CASE WHEN ` + own + ` THEN la.reason END,
+	CASE WHEN ` + own + ` THEN la.created_at END, CASE WHEN ` + own + ` THEN ap.status END,
+	CASE WHEN ` + own + ` THEN ap.decision_reason END, CASE WHEN ` + own + ` THEN ap.created_at END`
 }
 
 func scanDetail(row pgx.CollectableRow) (Detail, error) {
 	var d Detail
 	var boardID, boardName, subStatus, subReason *string
-	var subAt *time.Time
+	var subAt, modAt, appealAt *time.Time
+	var modAction, modReason, appealStatus, appealReason *string
+	var modID *uuid.UUID
 	var canView bool
 	err := row.Scan(&d.ID, &d.ShortID, &d.Width, &d.Height, &d.ImageKey, &d.PublishedAt, &d.FeaturedAt,
 		&d.Source.ShortID, &d.Source.Title, &d.Source.Artist, &d.Source.CircaYear, &d.Source.SourceURL,
 		&d.Content, &d.AuthorID, &d.AuthorHandle, &d.ParentShortID, &d.Status, &d.HiddenReason, &d.CreatedAt, &d.Available,
-		&boardID, &boardName, &canView, &d.Likes, &d.Liked, &subStatus, &subReason, &subAt)
+		&boardID, &boardName, &canView, &d.ImageAvailable, &d.Likes, &d.Liked, &subStatus, &subReason, &subAt,
+		&modID, &modAction, &modReason, &modAt, &appealStatus, &appealReason, &appealAt)
 	if err != nil {
 		return Detail{}, err
 	}
 	d.Meme.AuthorID = d.AuthorID
+	if modID != nil && modAction != nil && modAt != nil {
+		d.Moderation = &Moderation{ActionID: *modID, Action: *modAction, Reason: modReason, At: *modAt, CanAppeal: appealStatus == nil}
+		if *modAction == ActionAutoHide {
+			reason := AutoHideReason
+			d.Moderation.Reason = &reason
+		}
+		if appealStatus != nil && appealAt != nil {
+			d.Moderation.Appeal = &AppealInfo{Status: *appealStatus, DecisionReason: appealReason, CreatedAt: *appealAt}
+		}
+	}
 	if subStatus != nil && subAt != nil {
 		d.Submission = &Submission{Status: *subStatus, Reason: subReason, CreatedAt: *subAt}
 	}
@@ -360,19 +394,26 @@ func lockParent(ctx context.Context, tx pgx.Tx, parent, user uuid.UUID) (*uuid.U
 // the caller can delete the objects. A meme that is not the author's is
 // ErrNotFound.
 func (r *Repo) Delete(ctx context.Context, shortID string, author uuid.UUID) (imageKey string, err error) {
+	key, _, err := r.DeleteInLane(ctx, shortID, author)
+	return key, err
+}
+
+// DeleteInLane is Delete, and also says whether the meme was in a board: only
+// a link meme has public cached copies to purge.
+func (r *Repo) DeleteInLane(ctx context.Context, shortID string, author uuid.UUID) (imageKey string, inBoard bool, err error) {
 	var key *string
-	err = r.pool.QueryRow(ctx, `DELETE FROM memes WHERE short_id = $1 AND author_id = $2 RETURNING image_key`,
-		shortID, author).Scan(&key)
+	err = r.pool.QueryRow(ctx, `DELETE FROM memes WHERE short_id = $1 AND author_id = $2 RETURNING image_key, board_id IS NOT NULL`,
+		shortID, author).Scan(&key, &inBoard)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNotFound
+		return "", false, ErrNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("delete meme: %w", err)
+		return "", false, fmt.Errorf("delete meme: %w", err)
 	}
 	if key == nil {
-		return "", nil
+		return "", inBoard, nil
 	}
-	return *key, nil
+	return *key, inBoard, nil
 }
 
 // ImageKeys returns the keys of the stored images of the author's memes, for
@@ -397,7 +438,15 @@ func (r *Repo) ImageKeys(ctx context.Context, author uuid.UUID) ([]string, error
 // finds no author. The caller deletes the objects once this returns. A user
 // that does not exist deletes nothing and returns no keys.
 func (r *Repo) DeleteAccount(ctx context.Context, user uuid.UUID) ([]string, error) {
+	keys, _, err := r.DeleteAccountPurge(ctx, user)
+	return keys, err
+}
+
+// DeleteAccountPurge is DeleteAccount, and also returns the user's memes of the
+// link lane, whose public cached copies the caller drops once this returns.
+func (r *Repo) DeleteAccountPurge(ctx context.Context, user uuid.UUID) ([]string, []Affected, error) {
 	var keys []string
+	var public []Affected
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		if err := lockAuthor(ctx, tx, user); err != nil {
 			return err
@@ -418,13 +467,25 @@ func (r *Repo) DeleteAccount(ctx context.Context, user uuid.UUID) ([]string, err
 		if keys, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return err
 		}
+		rows, err = tx.Query(ctx, `
+			SELECT short_id, image_key FROM memes WHERE author_id = $1 AND board_id IS NULL AND image_key IS NOT NULL`, user)
+		if err != nil {
+			return err
+		}
+		if public, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Affected, error) {
+			var a Affected
+			err := row.Scan(&a.ShortID, &a.ImageKey)
+			return a, err
+		}); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, user)
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("delete account: %w", err)
+		return nil, nil, fmt.Errorf("delete account: %w", err)
 	}
-	return keys, nil
+	return keys, public, nil
 }
 
 // Report is one user's complaint about one meme.
@@ -447,6 +508,11 @@ type Report struct {
 // old (ErrAccountTooNew) that has not reported the meme before
 // (ErrAlreadyReported). A bad reason or note is ErrBadReport.
 func (r *Repo) AddReport(ctx context.Context, rep Report) error {
+	return r.addReport(ctx, rep, nil)
+}
+
+// addReport is AddReport; when the report hid the meme it sets *hidden.
+func (r *Repo) addReport(ctx context.Context, rep Report, hidden **Affected) error {
 	note := strings.TrimSpace(rep.Note)
 	if !ValidReason(rep.Reason) || utf8.RuneCountInString(note) > MaxNote ||
 		(rep.Reason == "other" && note == "") {
@@ -456,6 +522,7 @@ func (r *Repo) AddReport(ctx context.Context, rep Report) error {
 	if rep.Moderator {
 		weight = ModeratorWeight
 	}
+	var hid *Affected
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		// A board meme is reported by a member only, under the board and
 		// member locks, so a removal or a deletion cannot interleave: if it
@@ -510,15 +577,17 @@ func (r *Repo) AddReport(ctx context.Context, rep Report) error {
 		if tag.RowsAffected() == 0 {
 			return ErrAlreadyReported
 		}
-		_, err = tx.Exec(ctx, `
-			UPDATE memes SET status = 'hidden', hidden_reason = $2, updated_at = $3
-			WHERE id = $1 AND status = 'published'
-			  AND (SELECT coalesce(sum(weight), 0) FROM reports WHERE meme_id = $1 AND status = 'open') >= $4`,
-			memeID, HiddenByReports, r.now(), ReportThreshold)
+		// The hide, its log entry and the author's notification are one
+		// transaction: all of them, or none.
+		hid, err = autoHide(ctx, tx, memeID, r.now())
 		return err
 	})
 	switch {
 	case err == nil:
+		// Only a committed report says it hid the meme.
+		if hidden != nil {
+			*hidden = hid
+		}
 		return nil
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrOwnMeme), errors.Is(err, ErrAccountTooNew), errors.Is(err, ErrAlreadyReported):
 		return err

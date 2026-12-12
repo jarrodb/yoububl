@@ -22,10 +22,12 @@ function meme(id: string, over: Partial<MemeDetail> = {}): MemeDetail {
     parent_id: null,
     featured: false,
     available: true,
+    image_available: true,
     board: null,
     likes: 0,
     liked: false,
     submission: null,
+    moderation: null,
     mine: true,
     status: 'published',
     hidden_reason: null,
@@ -91,7 +93,7 @@ describe('MyMemes', () => {
   })
 
   it('shows a placeholder and the reason for a published meme whose panel was withdrawn', async () => {
-    open({ first: { items: [meme('memeAAAA', { available: false })], next_cursor: null } })
+    open({ first: { items: [meme('memeAAAA', { available: false, image_available: false })], next_cursor: null } })
     expect(await screen.findByText('The panel this meme was made from is no longer available.')).toBeInTheDocument()
     expect(screen.getByText('Unavailable')).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
@@ -194,7 +196,12 @@ describe('MyMemes', () => {
     })
 
     it('asks for the list again once when a board meme image fails', async () => {
-      const { container } = open({ first: { items: [meme('memeAAAA', { board: { id: 'brd00001', name: 'Friday strips' } })], next_cursor: null } })
+      const { container } = open({
+        first: {
+          items: [meme('memeAAAA', { board: { id: 'brd00001', name: 'Friday strips' }, image: '/api/v1/memes/memeAAAA/image?v=abc&exp=1&sig=zz' })],
+          next_cursor: null,
+        },
+      })
       await screen.findByText('Friday strips')
       const lists = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/me/memes').length
       expect(lists()).toBe(1)
@@ -229,5 +236,16 @@ describe('MyMemes', () => {
       await screen.findByRole('list')
       expect(screen.queryByText(/Funnies/)).not.toBeInTheDocument()
     })
+  })
+
+  it('shows the image of a hidden meme when the server signed one for its author', async () => {
+    const { container } = open({
+      first: {
+        items: [meme('memeAAAA', { status: 'hidden', available: false, hidden_reason: 'reports', image: '/api/v1/memes/memeAAAA/image?v=abc&exp=1&sig=zz' })],
+        next_cursor: null,
+      },
+    })
+    await screen.findByText(/^Hidden\./)
+    expect(container.querySelector('img')?.getAttribute('src')).toContain('&sig=zz')
   })
 })

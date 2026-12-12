@@ -17,6 +17,7 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/apispec"
 	"github.com/jarrodb/yoububl/api/internal/auth"
 	"github.com/jarrodb/yoububl/api/internal/problem"
+	"github.com/jarrodb/yoububl/api/internal/purge"
 	"github.com/jarrodb/yoububl/api/internal/wordfilter"
 )
 
@@ -60,6 +61,9 @@ type Deps struct {
 	ImageSigningKey []byte
 	// Clock is the time signed URLs follow; nil is the wall clock.
 	Clock func() time.Time
+	// Purger drops a hidden meme's URLs from the CDN's cache; nil purges
+	// nothing.
+	Purger purge.Purger
 	// WordFilter refuses submissions to Funnies; nil is the shipped list.
 	WordFilter *wordfilter.Filter
 	// RenderBudget is how many saves may render at once in this process;
@@ -94,8 +98,8 @@ func New(d Deps) (http.Handler, error) {
 		filter = wordfilter.Default()
 	}
 	h := &handlers{
-		filter: filter,
-		log:    d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, boards: d.Boards, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir,
+		filter: filter, purger: d.Purger,
+		log: d.Log, db: d.DB, sources: d.Sources, memes: d.Memes, boards: d.Boards, objects: d.Objects, users: d.Users, wasmDir: d.WasmDir,
 		signer: imageSigner{key: d.ImageSigningKey, now: now}, publicURL: d.PublicURL,
 		saves: newSaveLimits(d.RenderBudget), prepared: newPreparedCache(), resizes: make(chan struct{}, resizeBudget),
 	}
@@ -115,6 +119,7 @@ func New(d Deps) (http.Handler, error) {
 		case d.Validator != nil || d.Users != nil:
 			mountErr = errors.New("server: Validator and Users go together")
 		}
+		g.Use(keepRawQuery)
 		if mountErr == nil {
 			mountErr = apispec.Mount(g, api, opts)
 		}
@@ -131,6 +136,21 @@ func New(d Deps) (http.Handler, error) {
 		r.Head(sharePath, sp.serve)
 	}
 	return r, nil
+}
+
+type rawQueryKey struct{}
+
+// keepRawQuery puts the request's query string, as it was sent, in the
+// context: a handler decides the cache lifetime of an image by it.
+func keepRawQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), rawQueryKey{}, r.URL.RawQuery)))
+	})
+}
+
+func rawQueryOf(ctx context.Context) string {
+	s, _ := ctx.Value(rawQueryKey{}).(string)
+	return s
 }
 
 // apiPrefix is where the versioned API lives.

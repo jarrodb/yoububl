@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/jarrodb/yoububl/api/internal/db"
@@ -40,7 +41,11 @@ func ensure(t *testing.T) {
 
 	once.Do(func() {
 		ctx := context.Background()
+		// Every test has its own pool and many run at once: raise the server's
+		// connection limit well above what they open together, so a burst of
+		// parallel tests never meets "too many clients".
 		ctr, err := postgres.Run(ctx, image,
+			testcontainers.WithCmd("postgres", "-c", "max_connections=1000"),
 			postgres.WithDatabase("yoububl"),
 			postgres.WithUsername("yoububl"),
 			postgres.WithPassword("yoububl"),
@@ -157,6 +162,10 @@ func withDatabase(dsn, name string) (string, error) {
 		return "", fmt.Errorf("parse dsn: %w", err)
 	}
 	u.Path = "/" + name
+	// A pool of 10 is enough for any test and keeps the total modest.
+	q := u.Query()
+	q.Set("pool_max_conns", "10")
+	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
 

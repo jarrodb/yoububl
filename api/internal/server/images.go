@@ -75,7 +75,7 @@ func (h *handlers) makeWidth(ctx context.Context, shortID, pngKey string, w int)
 		if err := h.objects.Put(ctx, dst, "image/jpeg", bytes.NewReader(buf.Bytes()), int64(buf.Len())); err != nil {
 			return nil, err
 		}
-		m, err := h.memes.Get(ctx, shortID)
+		m, _, err := h.memes.GetForImage(ctx, shortID)
 		if err == nil && m.ImageKey == pngKey {
 			return nil, nil //nolint:nilnil // the group's value is unused
 		}

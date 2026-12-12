@@ -705,11 +705,14 @@ func TestSignedBoardImages(t *testing.T) {
 		rec := e.do(http.MethodGet, path+"?v="+version, "bob", nil)
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
-	t.Run("a hidden meme is refused with a good signature", func(t *testing.T) {
+	t.Run("a hidden meme's image is the signed URL's too, and nothing else gets it", func(t *testing.T) {
 		e.sql(t, `UPDATE memes SET status = 'hidden' WHERE short_id = $1`, other.ID)
 		_, oq := signedParts(t, other.Image)
 		rec := e.do(http.MethodGet, "/api/v1/memes/"+other.ID+"/image?"+oq.Encode(), "", nil)
-		require.Equal(t, http.StatusNotFound, rec.Code)
+		require.Equal(t, http.StatusOK, rec.Code, "its author and the moderators are given such a URL")
+		assert.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
+		rec = e.do(http.MethodGet, "/api/v1/memes/"+other.ID+"/image?v="+oq.Get("v"), "", nil)
+		require.Equal(t, http.StatusNotFound, rec.Code, "unsigned")
 		assert.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
 	})
 	t.Run("conditional requests run the checks first", func(t *testing.T) {
@@ -748,7 +751,7 @@ func TestSignedBoardImages(t *testing.T) {
 		assert.Equal(t, "public, max-age=3600", rec.Header().Get("Cache-Control"))
 		rec = e.do(http.MethodGet, link.Image+"&exp=1&sig=nonsense", "", nil)
 		require.Equal(t, http.StatusOK, rec.Code, "exp and sig are ignored")
-		assert.Equal(t, "public, max-age=3600", rec.Header().Get("Cache-Control"))
+		assert.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"), "but a URL with extras is not one to cache")
 		rec = e.do(http.MethodGet, link.Image+"&w=480", "", nil)
 		assert.Equal(t, "public, max-age=3600", rec.Header().Get("Cache-Control"))
 		assert.Equal(t, http.StatusNotFound, e.do(http.MethodGet, "/api/v1/memes/nOsUcH00/image", "", nil).Code)

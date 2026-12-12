@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,14 +29,33 @@ type MemeStore interface {
 	Like(ctx context.Context, user uuid.UUID, shortID string) (memes.LikeState, error)
 	Unlike(ctx context.Context, user uuid.UUID, shortID string) (memes.LikeState, error)
 	Get(ctx context.Context, shortID string) (memes.Meme, error)
+	GetForImage(ctx context.Context, shortID string) (memes.Meme, memes.ImageAccess, error)
 	GetDetail(ctx context.Context, shortID string, viewer *uuid.UUID) (memes.Detail, error)
 	GetByIdempotencyKey(ctx context.Context, author, key uuid.UUID) (memes.Detail, error)
 	ListMine(ctx context.Context, author uuid.UUID, cursor string, limit int) (memes.DetailPage, error)
 	RecentSaves(ctx context.Context, author uuid.UUID) (int, error)
 	Create(ctx context.Context, n memes.NewMeme) (memes.Detail, bool, error)
-	Delete(ctx context.Context, shortID string, author uuid.UUID) (imageKey string, err error)
-	DeleteAccount(ctx context.Context, user uuid.UUID) (imageKeys []string, err error)
-	AddReport(ctx context.Context, r memes.Report) error
+	DeleteInLane(ctx context.Context, shortID string, author uuid.UUID) (imageKey string, inBoard bool, err error)
+	DeleteAccountPurge(ctx context.Context, user uuid.UUID) (imageKeys []string, public []memes.Affected, err error)
+	FileReport(ctx context.Context, r memes.Report) (hidden *memes.Affected, err error)
+	HideMeme(ctx context.Context, mod uuid.UUID, shortID, reason string) (memes.Affected, error)
+	RemoveMeme(ctx context.Context, mod uuid.UUID, shortID, reason string) (memes.Affected, error)
+	RestoreMeme(ctx context.Context, mod uuid.UUID, shortID, from, reason string) error
+	UnfeatureMeme(ctx context.Context, mod uuid.UUID, shortID, reason string) (memes.Affected, error)
+	ApproveSubmission(ctx context.Context, mod, submission uuid.UUID) error
+	RejectSubmission(ctx context.Context, mod, submission uuid.UUID, reason string) error
+	SuspendUser(ctx context.Context, mod uuid.UUID, handle, reason string) error
+	UnsuspendUser(ctx context.Context, mod uuid.UUID, handle, reason string) error
+	Appeal(ctx context.Context, author uuid.UUID, shortID string, action uuid.UUID, note string) (memes.AppealState, error)
+	DecideAppeal(ctx context.Context, mod, appeal uuid.UUID, reverse bool, reason string) error
+	ListModSubmissions(ctx context.Context, mod uuid.UUID, cursor string, limit int) (memes.ModSubmissionPage, error)
+	ListModReports(ctx context.Context, mod uuid.UUID, cursor string, limit int) (memes.ModReportPage, error)
+	ListModAppeals(ctx context.Context, mod uuid.UUID, cursor string, limit int) (memes.ModAppealPage, error)
+	ListModActions(ctx context.Context, cursor string, limit int) (memes.ModActionPage, error)
+	ModCounts(ctx context.Context) (memes.ModCounts, error)
+	ListNotifications(ctx context.Context, user uuid.UUID, cursor string, limit int) (memes.NotificationPage, error)
+	UnreadNotifications(ctx context.Context, user uuid.UUID) (int, error)
+	MarkNotificationsRead(ctx context.Context, user uuid.UUID, ids []uuid.UUID) error
 }
 
 // MemeList is one page of Funnies.
@@ -69,16 +89,18 @@ type MemeSourceRef struct {
 // MemeDetail is a meme with its content and standing.
 type MemeDetail struct {
 	MemeView
-	Content      MemeContent     `json:"content" required:"true"`
-	Author       MemeAuthor      `json:"author" required:"true"`
-	ParentID     *string         `json:"parent_id" required:"true" description:"The meme this one remixes; null for none, or when that meme is no longer published."`
-	Featured     bool            `json:"featured" required:"true" description:"The meme is in Funnies."`
-	Submission   *MemeSubmission `json:"submission" required:"true" description:"The author's request to join Funnies; null for everyone else and when none was made."`
-	Board        *MemeBoard      `json:"board" required:"true" description:"The board the meme was saved to; null for a meme of the link lane. A board meme is visible to the board's members only, and its image URL is signed and expires after about 10 minutes."`
-	Status       string          `json:"status" required:"true" enum:"published,hidden,removed" description:"Hidden and removed memes answer 404 to everyone but their author."`
-	Available    bool            `json:"available" required:"true" description:"Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn."`
-	HiddenReason *string         `json:"hidden_reason" required:"true" description:"Why the meme is hidden or removed; set only when mine is true."`
-	CreatedAt    time.Time       `json:"created_at" required:"true"`
+	Content        MemeContent     `json:"content" required:"true"`
+	Author         MemeAuthor      `json:"author" required:"true"`
+	ParentID       *string         `json:"parent_id" required:"true" description:"The meme this one remixes; null for none, or when that meme is no longer published."`
+	Featured       bool            `json:"featured" required:"true" description:"The meme is in Funnies."`
+	Moderation     *MemeModeration `json:"moderation" required:"true" description:"What a moderator did to the meme and the appeal against it; set only for the author of a hidden or removed meme."`
+	Submission     *MemeSubmission `json:"submission" required:"true" description:"The author's request to join Funnies; null for everyone else and when none was made."`
+	Board          *MemeBoard      `json:"board" required:"true" description:"The board the meme was saved to; null for a meme of the link lane. A board meme is visible to the board's members only, and its image URL is signed and expires after about 10 minutes."`
+	Status         string          `json:"status" required:"true" enum:"published,hidden,removed" description:"Hidden and removed memes answer 404 to everyone but their author."`
+	ImageAvailable bool            `json:"image_available" required:"true" description:"The image URL in this response can be fetched: the meme has an image and, unless it is hidden or removed, its panel is still approved. False for a published meme whose panel was withdrawn."`
+	Available      bool            `json:"available" required:"true" description:"Anyone can open the meme's link and image: it is published and its panel is still approved. False for a meme only its author still reads, such as one whose panel was withdrawn."`
+	HiddenReason   *string         `json:"hidden_reason" required:"true" description:"Why the meme is hidden or removed; set only when mine is true."`
+	CreatedAt      time.Time       `json:"created_at" required:"true"`
 
 	// replay marks a save answered from an earlier one: 200, not 201.
 	replay bool
@@ -97,6 +119,23 @@ type MemeSubmission struct {
 	Status    string    `json:"status" required:"true" enum:"pending,approved,rejected"`
 	Reason    *string   `json:"reason" required:"true" description:"Why it was rejected; null otherwise."`
 	CreatedAt time.Time `json:"created_at" required:"true"`
+}
+
+// MemeModeration is the latest hide or removal of a meme, for its author.
+type MemeModeration struct {
+	ActionID  string      `json:"action_id" required:"true" format:"uuid" description:"The action, which an appeal names: it must still be the current one."`
+	Action    string      `json:"action" required:"true" enum:"hide,remove,auto_hide" description:"auto_hide: the reports hid it, with no moderator."`
+	Reason    *string     `json:"reason" required:"true"`
+	At        time.Time   `json:"at" required:"true"`
+	Appeal    *MemeAppeal `json:"appeal" required:"true" description:"The author's appeal of this action; null before one is made."`
+	CanAppeal bool        `json:"can_appeal" required:"true" description:"No appeal was made of this action yet."`
+}
+
+// MemeAppeal is an appeal of a moderation action.
+type MemeAppeal struct {
+	Status         string    `json:"status" required:"true" enum:"pending,upheld,reversed"`
+	DecisionReason *string   `json:"decision_reason" required:"true"`
+	CreatedAt      time.Time `json:"created_at" required:"true"`
 }
 
 // MemeBoard is the board a meme belongs to.
@@ -258,7 +297,7 @@ func (h *handlers) listMemes(ctx context.Context, q listMemesQuery) (MemeList, e
 	}
 	out := MemeList{Items: make([]MemeView, 0, len(page.Items))}
 	for _, m := range page.Items {
-		out.Items = append(out.Items, h.memeView(m, viewer))
+		out.Items = append(out.Items, h.memeView(m, viewer, m.Board != nil))
 	}
 	if page.Next != "" {
 		out.NextCursor = &page.Next
@@ -322,7 +361,7 @@ func (h *handlers) deleteMeme(ctx context.Context, p memePath) (apispec.NoConten
 	if err != nil {
 		return apispec.NoContent{}, err
 	}
-	imageKey, err := h.memes.Delete(ctx, p.ID, user.UserID)
+	imageKey, inBoard, err := h.memes.DeleteInLane(ctx, p.ID, user.UserID)
 	if errors.Is(err, memes.ErrNotFound) {
 		return apispec.NoContent{}, problem.NotFound()
 	}
@@ -331,6 +370,9 @@ func (h *handlers) deleteMeme(ctx context.Context, p memePath) (apispec.NoConten
 	}
 	if imageKey != "" {
 		h.deleteImages(ctx, imageKey)
+		if !inBoard { // a board meme is never cached publicly
+			h.purge(ctx, memes.Affected{ShortID: p.ID, ImageKey: imageKey})
+		}
 	}
 	return apispec.NoContent{}, nil
 }
@@ -345,16 +387,16 @@ const imageCache = "public, max-age=3600"
 const privateImage = "private, no-store"
 
 // getMemeImage serves the stored render, or a JPEG of it at a given width.
-// Only a meme that is published has an image: a hidden or removed meme's is
-// 404 even to its author. A versioned request must name the current version.
-// A board meme's image also needs the signed expiry its meme's URL carries,
-// which stands for the membership of whoever fetched the meme; anything wrong
-// with it is the same 404 as no meme, so a refusal does not show the meme
-// exists. Every one of those checks runs before a conditional request can be
-// answered 304.
+// A published meme of the link lane is public. Any other meme's image (a board
+// meme's, or a hidden or removed meme's, which only its author and the
+// moderators read) needs the signed expiry its meme's URL carries, which
+// stands for the right of whoever fetched the meme to read it. A versioned
+// request must name the current version. Anything wrong with the signature is
+// the same 404 as no meme, so a refusal does not show the meme exists. Every one
+// of those checks runs before a conditional request can be answered 304.
 func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuery) (apispec.Blob, error) {
-	m, err := h.memes.Get(ctx, p.ID)
-	if errors.Is(err, memes.ErrNotFound) {
+	m, access, err := h.memes.GetForImage(ctx, p.ID)
+	if errors.Is(err, memes.ErrNotFound) || (err == nil && access == memes.ImageNone) {
 		return apispec.Blob{}, problem.NotFound()
 	}
 	if err != nil {
@@ -365,11 +407,18 @@ func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuer
 		return apispec.Blob{}, problem.NotFound()
 	}
 	cache := imageCache
-	if m.Board != nil {
+	if access == memes.ImageSigned {
 		exp, err := strconv.ParseInt(deref(q.Exp), 10, 64)
 		if err != nil || q.Sig == nil || !h.signer.valid(m.ShortID, version, exp, *q.Sig) {
 			return apispec.Blob{}, problem.NotFound()
 		}
+		cache = privateImage
+	}
+	// A CDN keys its cache on the raw query string. The public lifetime goes
+	// only to the forms the API emits, which the purge names; any other
+	// spelling (another order, an extra parameter) is served uncached, so a
+	// URL nobody can purge is never kept.
+	if cache == imageCache && rawQueryOf(ctx) != canonicalImageQuery(q.V, q.W) {
 		cache = privateImage
 	}
 	key := m.ImageKey
@@ -380,8 +429,10 @@ func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuer
 		key = widthKey(m.ImageKey, *q.W)
 	}
 	obj, err := h.objects.Get(ctx, key)
+	generated := false
 	if errors.Is(err, storage.ErrNotFound) && q.W != nil {
 		if err = h.makeWidth(ctx, p.ID, m.ImageKey, *q.W); err == nil {
+			generated = true
 			obj, err = h.objects.Get(ctx, key)
 		}
 	}
@@ -391,11 +442,44 @@ func (h *handlers) getMemeImage(ctx context.Context, p memePath, q memeImageQuer
 	if err != nil {
 		return apispec.Blob{}, fmt.Errorf("meme %s: %w", p.ID, err)
 	}
+	if generated && !h.stillServable(ctx, p.ID, access) {
+		// Making the width took long enough for a takedown, and its purge, to
+		// come in between: answering now, with the public lifetime, would fill
+		// the cache the purge just emptied.
+		_ = obj.Body.Close()
+		return apispec.Blob{}, problem.NotFound()
+	}
 	return apispec.Blob{ContentType: obj.ContentType, Size: obj.Size, ETag: obj.ETag, CacheControl: cache, Body: obj.Body}, nil
 }
 
 // memeView is m as the link lane shows it. A board meme's image URL is signed
 // (h.memeView).
+// canonicalImageQuery is the query string of an image URL as the API writes it:
+// the version, then the width, each only when given.
+// stillServable rechecks a meme's image access, after work that took time: the
+// access the request was given must still hold.
+func (h *handlers) stillServable(ctx context.Context, shortID string, was memes.ImageAccess) bool {
+	_, now, err := h.memes.GetForImage(ctx, shortID)
+	if err != nil {
+		return false
+	}
+	if was == memes.ImagePublic {
+		return now == memes.ImagePublic
+	}
+	return now != memes.ImageNone
+}
+
+func canonicalImageQuery(v *string, w *int) string {
+	var parts []string
+	if v != nil {
+		parts = append(parts, "v="+*v)
+	}
+	if w != nil {
+		parts = append(parts, "w="+strconv.Itoa(*w))
+	}
+	return strings.Join(parts, "&")
+}
+
 func memeView(m memes.Meme) MemeView {
 	return MemeView{
 		ID:     m.ShortID,
@@ -411,14 +495,26 @@ func memeView(m memes.Meme) MemeView {
 	}
 }
 
-// memeView is m with its image URL signed when it belongs to a board.
-func (h *handlers) memeView(m memes.Meme, viewer *uuid.UUID) MemeView {
+// memeView is m with its image URL signed when signed is set: for a meme whose
+// image is not public, which is only ever shown to a reader who may see it.
+func (h *handlers) memeView(m memes.Meme, viewer *uuid.UUID, signed bool) MemeView {
 	v := memeView(m)
 	v.Mine = viewer != nil && m.AuthorID != nil && *viewer == *m.AuthorID
-	if m.Board != nil {
+	if signed {
 		v.Image = "/api/v1/memes/" + m.ShortID + "/image?" + h.signer.query(m.ShortID, keyVersion(m.ImageKey))
 	}
 	return v
+}
+
+func moderationView(m *memes.Moderation) *MemeModeration {
+	if m == nil {
+		return nil
+	}
+	out := &MemeModeration{ActionID: m.ActionID.String(), Action: m.Action, Reason: m.Reason, At: m.At, CanAppeal: m.CanAppeal}
+	if m.Appeal != nil {
+		out.Appeal = &MemeAppeal{Status: m.Appeal.Status, DecisionReason: m.Appeal.DecisionReason, CreatedAt: m.Appeal.CreatedAt}
+	}
+	return out
 }
 
 func submissionView(s *memes.Submission) *MemeSubmission {
@@ -447,16 +543,21 @@ func boardRef(b *memes.BoardRef) *MemeBoard {
 func (h *handlers) memeDetail(d memes.Detail, viewer *uuid.UUID) MemeDetail {
 	mine := viewer != nil && d.AuthorID != nil && *viewer == *d.AuthorID
 	out := MemeDetail{
-		MemeView:   h.memeView(d.Meme, viewer),
-		Content:    contentView(d.Content),
-		Author:     MemeAuthor{Handle: d.AuthorHandle},
-		ParentID:   d.ParentShortID,
-		Board:      boardRef(d.Board),
-		Submission: submissionView(d.Submission),
-		Featured:   d.FeaturedAt != nil,
-		Status:     d.Status,
-		Available:  d.Available,
-		CreatedAt:  d.CreatedAt,
+		// A board meme, and any meme not public (hidden, removed, its panel
+		// withdrawn), is read by its author, its board or a moderator: its image
+		// URL is signed.
+		MemeView:       h.memeView(d.Meme, viewer, d.Board != nil || d.Status != memes.StatusPublished),
+		Content:        contentView(d.Content),
+		Author:         MemeAuthor{Handle: d.AuthorHandle},
+		ParentID:       d.ParentShortID,
+		Board:          boardRef(d.Board),
+		Submission:     submissionView(d.Submission),
+		Moderation:     moderationView(d.Moderation),
+		Featured:       d.FeaturedAt != nil,
+		Status:         d.Status,
+		Available:      d.Available,
+		ImageAvailable: d.ImageAvailable,
+		CreatedAt:      d.CreatedAt,
 	}
 	if mine {
 		out.HiddenReason = d.HiddenReason

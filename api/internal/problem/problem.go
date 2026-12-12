@@ -31,6 +31,9 @@ type Problem struct {
 	// text does not fit, source areas first and then added bubbles.
 	Area *int `json:"area,omitempty" description:"With text_overflow: the 0-based index of the bubble whose text does not fit, over the panel's balloons first and then the added bubbles."`
 
+	// State is set with stale: what the target is in now.
+	State string `json:"state,omitempty" description:"With stale: the state the target is in now, such as hidden or pending."`
+
 	// Header is sent with the response (Retry-After); not part of the body.
 	Header http.Header `json:"-"`
 }
@@ -119,6 +122,13 @@ func (p *Problem) WithHeader(key, value string) *Problem {
 		q.Header = http.Header{}
 	}
 	q.Header.Set(key, value)
+	return &q
+}
+
+// WithState returns a copy of p with State set.
+func (p *Problem) WithState(state string) *Problem {
+	q := *p
+	q.State = state
 	return &q
 }
 

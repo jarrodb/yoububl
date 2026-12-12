@@ -229,8 +229,8 @@ func (h *handlers) spec() apispec.Spec {
 			Summary: "Meme image",
 			Description: "The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. " +
 				"A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. " +
-				"A hidden or removed meme's image answers 404 to everyone. " +
-				"A board meme's image needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store. " +
+				"A published meme of the link lane is public. A board meme's image, and a hidden or removed meme's, needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store; " +
+				"only a meme's author, its board's members and moderators are given that URL. A published meme whose panel was withdrawn has no image: 404. " +
 				"Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.",
 			Returns:   "The PNG, or the JPEG when w is set.",
 			BlobType:  "image/png",
@@ -407,6 +407,160 @@ func (h *handlers) spec() apispec.Spec {
 			},
 		}, http.StatusOK, h.joinInvite),
 
+		apispec.Query(apispec.Op{
+			ID: "listModSubmissions", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/mod/submissions", Tag: "moderation", Bearer: true,
+			Summary:     "Pending submissions",
+			Description: "Submissions waiting for a moderator, oldest first, in cursor pages, each with its meme as a moderator sees it.",
+			Returns:     "One page of submissions.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator},
+		}, http.StatusOK, h.listModSubmissions),
+
+		apispec.Query(apispec.Op{
+			ID: "listModReports", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/mod/reports", Tag: "moderation", Bearer: true,
+			Summary:     "Reported memes",
+			Description: "Memes with open reports: the heaviest first, then the one with the oldest open report. Each item lists the open reports.",
+			Returns:     "One page of reported memes.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator},
+		}, http.StatusOK, h.listModReports),
+
+		apispec.Query(apispec.Op{
+			ID: "listModAppeals", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/mod/appeals", Tag: "moderation", Bearer: true,
+			Summary:     "Pending appeals",
+			Description: "Appeals waiting for a moderator, oldest first, with the action appealed and the meme.",
+			Returns:     "One page of appeals.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator},
+		}, http.StatusOK, h.listModAppeals),
+
+		apispec.Query(apispec.Op{
+			ID: "listModActions", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/mod/actions", Tag: "moderation", Bearer: true,
+			Summary:     "The moderation log",
+			Description: "Every moderator action and every automatic hide, newest first.",
+			Returns:     "One page of the log.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator},
+		}, http.StatusOK, h.listModActions),
+
+		apispec.Get(apispec.Op{
+			ID: "getModCounts", CacheControl: noStore, Method: http.MethodGet, Path: "/api/v1/mod/counts", Tag: "moderation", Bearer: true,
+			Summary:     "Queue sizes",
+			Description: "How many submissions, reported memes and appeals wait, for the tab badges.",
+			Returns:     "The counts.",
+			Responses:   []apispec.Response{unauthorized, notModerator},
+		}, http.StatusOK, h.getModCounts),
+
+		apispec.Path(apispec.Op{
+			ID: "approveSubmission", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/submissions/{id}/approve", Tag: "moderation", Bearer: true,
+			Summary: "Approve a submission",
+			Description: "Features the submitted meme. The submission must be pending, and the meme still published, in the link lane, from an approved panel, with an author who is not suspended; " +
+				"anything else is 409 stale and the submission stays pending. The author is notified.",
+			Returns:   "The meme is in Funnies.",
+			Responses: []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale},
+		}, http.StatusNoContent, h.approveSubmission),
+
+		apispec.PathBody(apispec.Op{
+			ID: "rejectSubmission", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/submissions/{id}/reject", Tag: "moderation", Bearer: true,
+			Summary:     "Reject a submission",
+			Description: "Rejects a pending submission with a reason, which the author is told. The meme stays a link meme and cannot be submitted again.",
+			Returns:     "The submission is rejected.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale, badReason},
+		}, http.StatusNoContent, h.rejectSubmission),
+
+		apispec.PathBody(apispec.Op{
+			ID: "hideMeme", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/memes/{id}/hide", Tag: "moderation", Bearer: true,
+			Summary:     "Hide a meme",
+			Description: "Hides a published meme, closes its open reports, tells its author and drops its cached copies. It keeps its place in Funnies.",
+			Returns:     "The meme is hidden.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale, badReason},
+		}, http.StatusNoContent, h.hideMeme),
+
+		apispec.PathBody(apispec.Op{
+			ID: "removeMeme", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/memes/{id}/remove", Tag: "moderation", Bearer: true,
+			Summary:     "Remove a meme",
+			Description: "Removes a published or hidden meme. Its stored images stay: only an appeal brings it back.",
+			Returns:     "The meme is removed.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale, badReason},
+		}, http.StatusNoContent, h.removeMeme),
+
+		apispec.PathBody(apispec.Op{
+			ID: "restoreMeme", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/memes/{id}/restore", Tag: "moderation", Bearer: true,
+			Summary: "Restore a meme",
+			Description: "Publishes a hidden or removed meme again, or dismisses the open reports of a published one. Either way the open reports close. " +
+				"from is the status the moderator saw: a meme in another status now is 409 stale, with that status in state. The author is told only when the status changed. A published meme with no open reports is 409 stale.",
+			Returns:   "The meme is restored, or its reports are dismissed.",
+			Responses: []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale, badReason},
+		}, http.StatusNoContent, h.restoreMeme),
+
+		apispec.PathBody(apispec.Op{
+			ID: "unfeatureMeme", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/memes/{id}/unfeature", Tag: "moderation", Bearer: true,
+			Summary:     "Take a meme out of Funnies",
+			Description: "Clears the meme's place in Funnies; it stays a link meme. The author is told and its cached copies dropped.",
+			Returns:     "The meme is out of Funnies.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale, badReason},
+		}, http.StatusNoContent, h.unfeatureMeme),
+
+		apispec.PathBody(apispec.Op{
+			ID: "suspendUser", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/users/{handle}/suspend", Tag: "moderation", Bearer: true,
+			Summary:     "Suspend a user",
+			Description: "A suspended user can sign in and read, not write. Their memes stay. Moderators and admins, and the caller, cannot be suspended (protected_user).",
+			Returns:     "The user is suspended.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized, notModerator, modNotFound, modStale, badReason,
+				{
+					Status: http.StatusForbidden, Description: "The caller is not a moderator (not_moderator), is suspended (suspended), or the user is protected (protected_user).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusNoContent, h.suspendUser),
+
+		apispec.PathBody(apispec.Op{
+			ID: "unsuspendUser", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/users/{handle}/unsuspend", Tag: "moderation", Bearer: true,
+			Summary:     "Lift a suspension",
+			Description: "The reason is optional.",
+			Returns:     "The suspension is lifted.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale, badReason},
+		}, http.StatusNoContent, h.unsuspendUser),
+
+		apispec.PathBody(apispec.Op{
+			ID: "decideAppeal", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/mod/appeals/{id}/decide", Tag: "moderation", Bearer: true,
+			Summary:     "Decide an appeal",
+			Description: "uphold keeps the moderation; reverse restores the meme. The reason is required and the author is told. A decision is final: an appeal not pending is 409 stale.",
+			Returns:     "The appeal is decided.",
+			Responses:   []apispec.Response{badRequest, unauthorized, notModerator, modNotFound, modStale, badReason},
+		}, http.StatusNoContent, h.decideAppeal),
+
+		apispec.PathBody(apispec.Op{
+			ID: "appealMeme", CacheControl: noStore, Method: http.MethodPost, Path: "/api/v1/memes/{id}/appeal", Tag: "memes", Bearer: true,
+			Summary:     "Appeal a moderation action",
+			Description: "The author of a hidden or removed meme appeals the latest hide, removal or automatic hide, once per action. A suspended author may.",
+			Returns:     "The appeal is pending.",
+			Responses: []apispec.Response{
+				badRequest, unauthorized, memeNotFound,
+				{
+					Status: http.StatusConflict, Description: "This action was already appealed (already_appealed), or another has replaced it (stale, state superseded).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+				{
+					Status: http.StatusUnprocessableEntity, Description: "The note is not 1 to 500 characters (bad_note), or the meme is not hidden or removed (not_appealable).",
+					Body: problem.Problem{}, ContentType: problem.ContentType,
+				},
+			},
+		}, http.StatusCreated, h.appealMeme),
+
+		apispec.Query(apispec.Op{
+			ID: "listNotifications", CacheControl: noStore, Method: http.MethodGet, Path: mePath + "/notifications", Tag: "me", Bearer: true,
+			Summary:     "The caller's notifications",
+			Description: "What moderators did that concerns the caller, newest first, in cursor pages.",
+			Returns:     "One page of notifications.",
+			Responses:   []apispec.Response{badRequest, unauthorized},
+		}, http.StatusOK, h.listNotifications),
+
+		apispec.Body(apispec.Op{
+			ID: "markNotificationsRead", CacheControl: noStore, Method: http.MethodPost, Path: mePath + "/notifications/read", Tag: "me", Bearer: true,
+			Summary:     "Mark notifications read",
+			Description: "Marks the given notifications of the caller read, 1 to 100 IDs, usually those of the page shown. IDs that are not the caller's are ignored. Doing it again changes nothing.",
+			Returns:     "They are read.",
+			Responses:   []apispec.Response{badRequest, unauthorized},
+		}, http.StatusNoContent, h.markNotificationsRead),
+
 		apispec.Get(apispec.Op{
 			ID: "deleteMe", Method: http.MethodDelete, Path: mePath, Tag: "me", Bearer: true,
 			Summary:     "Delete the account",
@@ -450,6 +604,22 @@ var (
 	}
 	inviteGone = apispec.Response{
 		Status: http.StatusNotFound, Description: "The invite is unknown, expired or revoked (invite_gone).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	notModerator = apispec.Response{
+		Status: http.StatusForbidden, Description: "The caller is suspended (suspended) or not a moderator or admin (not_moderator).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	modNotFound = apispec.Response{
+		Status: http.StatusNotFound, Description: "No such meme, submission, appeal or user (not_found).",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	modStale = apispec.Response{
+		Status: http.StatusConflict, Description: "The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.",
+		Body: problem.Problem{}, ContentType: problem.ContentType,
+	}
+	badReason = apispec.Response{
+		Status: http.StatusUnprocessableEntity, Description: "The reason is missing where required, over 300 characters, or holds a control character (bad_reason).",
 		Body: problem.Problem{}, ContentType: problem.ContentType,
 	}
 	notFound = apispec.Response{

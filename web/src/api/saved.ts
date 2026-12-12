@@ -47,6 +47,8 @@ export interface ApiProblem {
   area: number | null
   /** Seconds from the Retry-After header. */
   retryAfter: number | null
+  /** With a 409 stale: what the target is now, such as hidden or pending. */
+  state: string | null
 }
 
 export type Outcome<T> = { ok: true; data: T; created: boolean } | { ok: false; problem: ApiProblem }
@@ -60,6 +62,7 @@ function readProblem(error: unknown, response: Response | undefined): ApiProblem
     detail: typeof record.detail === 'string' ? record.detail : null,
     area: typeof record.area === 'number' ? record.area : null,
     retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null,
+    state: typeof record.state === 'string' ? record.state : null,
   }
 }
 
@@ -77,7 +80,7 @@ export async function call<T>(run: () => Promise<Raw<T>>): Promise<Outcome<T>> {
     }
     return { ok: false, problem: readProblem(res.error, res.response) }
   } catch {
-    return { ok: false, problem: { status: 0, code: null, detail: null, area: null, retryAfter: null } }
+    return { ok: false, problem: { status: 0, code: null, detail: null, area: null, retryAfter: null, state: null } }
   }
 }
 
@@ -147,6 +150,22 @@ export const GRID_SIZES = [
   `(min-width: 568px) calc((100vw - ${String(GUTTER + 24)}px) / 2)`,
   `calc(100vw - ${String(GUTTER)}px)`,
 ].join(', ')
+
+/** Whether an image path is a signed one: a board meme's, or a hidden or removed one the caller may still read. */
+export function isSignedImage(image: string): boolean {
+  return new URL(image, 'https://placeholder.invalid').searchParams.has('sig')
+}
+
+/**
+ * Whether the `image` URL in a response can be fetched by the reader who got
+ * it: true for a public meme, and for a hidden or removed one the reader may
+ * still read (the URL is signed then); false for a meme whose panel was
+ * withdrawn, or one with no image. The server says so; the web does not guess
+ * from the URL or from `available`.
+ */
+export function canShowImage(m: Pick<MemeDetail, 'image_available'>): boolean {
+  return m.image_available
+}
 
 /** The path of a meme's page. */
 export function memePath(id: string): string {

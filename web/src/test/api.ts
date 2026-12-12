@@ -53,6 +53,7 @@ export function me(overrides: Partial<Me> = {}): Me {
     role: 'user',
     status: 'active',
     created_at: '2026-12-01T00:00:00Z',
+    unread_notifications: 0,
     ...overrides,
   }
 }

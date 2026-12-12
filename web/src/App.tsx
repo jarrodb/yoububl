@@ -9,6 +9,8 @@ import { Funnies } from './pages/Funnies'
 import { Join } from './pages/Join'
 import { Make } from './pages/Make'
 import { Meme } from './pages/Meme'
+import { Mod } from './pages/Mod'
+import { Notifications } from './pages/Notifications'
 import { MyMemes } from './pages/MyMemes'
 import { NotFound } from './pages/NotFound'
 import { Upload } from './pages/Upload'
@@ -41,6 +43,14 @@ export function App() {
             }
           />
           <Route path="m/:id" element={<Meme />} />
+          <Route
+            path="mod"
+            element={
+              <RequireSignIn>
+                <Mod />
+              </RequireSignIn>
+            }
+          />
           <Route path="join/:token" element={<Join />} />
           <Route
             path="boards"
@@ -55,6 +65,14 @@ export function App() {
             element={
               <RequireSignIn>
                 <Board />
+              </RequireSignIn>
+            }
+          />
+          <Route
+            path="account/notifications"
+            element={
+              <RequireSignIn>
+                <Notifications />
               </RequireSignIn>
             }
           />

@@ -2,7 +2,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { boardPath } from '../api/boards'
-import { COLUMN_SIZES, imageFallback, imageSrcSet, memeBoard } from '../api/saved'
+import { COLUMN_SIZES, canShowImage, imageFallback, imageSrcSet, isSignedImage, memeBoard } from '../api/saved'
 import type { MemeDetail } from '../api/saved'
 import { creditLine } from '../api/sources'
 import { useMeme } from '../api/useMeme'
@@ -12,6 +12,7 @@ import { usePageTitle } from '../shell/usePageTitle'
 import { useSignedImages } from '../shell/useSignedImages'
 import { DeleteMeme } from './meme/DeleteMeme'
 import { ReportForm } from './meme/ReportForm'
+import { ModerationNotice } from './meme/ModerationNotice'
 import { ShareSheet } from './meme/ShareSheet'
 import { SubmitToFunnies } from './meme/SubmitToFunnies'
 import { NotFound } from './NotFound'
@@ -66,11 +67,15 @@ function Loaded({ meme, refetch }: { meme: MemeDetail; refetch: () => Promise<st
   const [openedBySave] = useState(() => openedByASave(location.state))
   const [sheet, setSheet] = useState(openedBySave)
   const [reporting, setReporting] = useState(false)
+  // Why the decision on screen changed under the author, kept across the refetch that replaces it.
+  const [moderationNote, setModerationNote] = useState<string | null>(null)
   const reportTrigger = useRef<HTMLButtonElement>(null)
   const board = memeBoard(meme)
-  // A board meme's image URL is signed and runs out; ask for fresh ones after a long absence or a failed image.
+  // A signed image URL (a board meme's, or a hidden or removed meme's for its author) runs out: ask for fresh ones
+  // after a long absence or a failed image.
+  const signed = isSignedImage(meme.image)
   const onImageError = useSignedImages(
-    board
+    signed
       ? () => {
           void refetch()
         }
@@ -127,15 +132,28 @@ function Loaded({ meme, refetch }: { meme: MemeDetail; refetch: () => Promise<st
         </p>
       )}
 
-      {note && (
-        <p className="notice-block" role="status">
-          {note}
-        </p>
+      {meme.moderation ? (
+        <ModerationNotice
+          key={`${meme.id}:${meme.moderation.action_id}:${meme.moderation.appeal?.status ?? 'none'}`}
+          memeId={meme.id}
+          moderation={meme.moderation}
+          notice={moderationNote}
+          onStale={(line) => {
+            setModerationNote(line ?? null)
+            void refetch()
+          }}
+        />
+      ) : (
+        note && (
+          <p className="notice-block" role="status">
+            {note}
+          </p>
+        )
       )}
 
       {sheet && visible && <ShareSheet id={meme.id} image={meme.image} focusOnOpen={openedBySave} board={board} refreshImage={refetch} />}
 
-      {visible && (
+      {canShowImage(meme) && (
         <img
           className="feed-image meme-image"
           src={imageFallback(meme.image)}
@@ -147,7 +165,7 @@ function Loaded({ meme, refetch }: { meme: MemeDetail; refetch: () => Promise<st
           loading="eager"
           decoding="async"
           fetchPriority="high"
-          onError={board ? onImageError : undefined}
+          onError={signed ? onImageError : undefined}
         />
       )}
       <p className="credit">

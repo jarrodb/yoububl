@@ -11,6 +11,7 @@ import (
 
 	"github.com/jarrodb/yoububl/api/internal/apispec"
 	"github.com/jarrodb/yoububl/api/internal/auth"
+	"github.com/jarrodb/yoububl/api/internal/memes"
 	"github.com/jarrodb/yoububl/api/internal/problem"
 	"github.com/jarrodb/yoububl/api/internal/users"
 )
@@ -26,12 +27,13 @@ type UserStore interface {
 
 // Me is the signed-in user's account.
 type Me struct {
-	ID                 string     `json:"id" required:"true" format:"uuid"`
-	Handle             *string    `json:"handle" required:"true" description:"The name shown on the user's memes; null until the user chooses one."`
-	Role               string     `json:"role" required:"true" enum:"user,moderator,admin" description:"Set from the sign-in token on every request."`
-	Status             string     `json:"status" required:"true" enum:"active,suspended" description:"A suspended user can sign in and read but not write."`
-	CreatedAt          time.Time  `json:"created_at" required:"true"`
-	HandleChangeableAt *time.Time `json:"handle_changeable_at" required:"true" description:"When the handle can next change; null when it can change now."`
+	ID                  string     `json:"id" required:"true" format:"uuid"`
+	Handle              *string    `json:"handle" required:"true" description:"The name shown on the user's memes; null until the user chooses one."`
+	Role                string     `json:"role" required:"true" enum:"user,moderator,admin" description:"Set from the sign-in token on every request."`
+	Status              string     `json:"status" required:"true" enum:"active,suspended" description:"A suspended user can sign in and read but not write."`
+	CreatedAt           time.Time  `json:"created_at" required:"true"`
+	HandleChangeableAt  *time.Time `json:"handle_changeable_at" required:"true" description:"When the handle can next change; null when it can change now."`
+	UnreadNotifications int        `json:"unread_notifications" required:"true" description:"Notifications from moderators not yet marked read."`
 }
 
 // SetHandleRequest is the handle to take.
@@ -59,7 +61,13 @@ func (h *handlers) getMe(ctx context.Context) (Me, error) {
 	if err != nil {
 		return Me{}, err
 	}
-	return meOf(u), nil
+	me := meOf(u)
+	if h.memes != nil {
+		if me.UnreadNotifications, err = h.memes.UnreadNotifications(ctx, u.ID); err != nil {
+			return Me{}, err
+		}
+	}
+	return me, nil
 }
 
 func (h *handlers) setMyHandle(ctx context.Context, body SetHandleRequest) (Me, error) {
@@ -71,7 +79,13 @@ func (h *handlers) setMyHandle(ctx context.Context, body SetHandleRequest) (Me, 
 	var cooldown *users.CooldownError
 	switch {
 	case err == nil:
-		return meOf(u), nil
+		me := meOf(u)
+		if h.memes != nil {
+			if me.UnreadNotifications, err = h.memes.UnreadNotifications(ctx, u.ID); err != nil {
+				return Me{}, err
+			}
+		}
+		return me, nil
 	case errors.Is(err, users.ErrInvalidHandle):
 		return Me{}, problem.New(http.StatusBadRequest, "invalid_handle", "Bad Request", "The handle is not valid.").
 			WithErrors(problem.FieldError{Field: "handle", Detail: users.ErrInvalidHandle.Error()})
@@ -96,8 +110,9 @@ func (h *handlers) deleteMe(ctx context.Context) (apispec.NoContent, error) {
 	// The memes' repo deletes the user with them, so the keys of their
 	// images are those of every save that committed before the delete.
 	var keys []string
+	var public []memes.Affected
 	if h.memes != nil {
-		if keys, err = h.memes.DeleteAccount(ctx, p.UserID); err != nil {
+		if keys, public, err = h.memes.DeleteAccountPurge(ctx, p.UserID); err != nil {
 			return apispec.NoContent{}, err
 		}
 	} else if err = h.users.Delete(ctx, p.UserID); err != nil && !errors.Is(err, users.ErrNotFound) {
@@ -106,6 +121,7 @@ func (h *handlers) deleteMe(ctx context.Context) (apispec.NoContent, error) {
 	if len(keys) > 0 {
 		h.deleteImages(ctx, keys...)
 	}
+	h.purge(ctx, public...)
 	h.log.InfoContext(ctx, "account deleted", "user_id", p.UserID.String())
 	return apispec.NoContent{}, nil
 }

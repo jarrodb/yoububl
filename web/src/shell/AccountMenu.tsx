@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Link } from 'react-router'
 import { useSignOut } from '../auth/actions'
+import { isModeratorRole } from '../api/moderation'
 import { useMe } from '../auth/me-context'
 
 type Start = 'first' | 'last' | null
@@ -94,6 +95,7 @@ export function AccountMenu() {
   }
 
   const label = me?.handle ?? 'Account'
+  const unread = me?.unread_notifications ?? 0
 
   return (
     <div
@@ -127,6 +129,11 @@ export function AccountMenu() {
         }}
       >
         <span className="account-label">{label}</span>
+        {unread > 0 && (
+          <span className="account-unread" aria-label={`, ${String(unread)} unread notifications`}>
+            {unread}
+          </span>
+        )}
         <svg className="account-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true" focusable="false">
           <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -166,6 +173,35 @@ export function AccountMenu() {
           >
             Boards
           </Link>
+          <Link
+            to="/account/notifications"
+            role="menuitem"
+            tabIndex={-1}
+            className="menu-item"
+            onClick={() => {
+              close(true)
+            }}
+          >
+            Notifications
+            {unread > 0 && (
+              <span className="menu-badge" aria-label={`, ${String(unread)} unread`}>
+                {unread}
+              </span>
+            )}
+          </Link>
+          {isModeratorRole(me?.role) && (
+            <Link
+              to="/mod"
+              role="menuitem"
+              tabIndex={-1}
+              className="menu-item"
+              onClick={() => {
+                close(true)
+              }}
+            >
+              Moderation
+            </Link>
+          )}
           <button
             type="button"
             role="menuitem"

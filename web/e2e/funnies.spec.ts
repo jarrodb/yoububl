@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { deleteAccount, pickHandle, signInAs, unique } from './auth'
-import { newAccount, panelWithBubbles, saveLine } from './flows'
+import { deleteAccount, unique } from './auth'
+import { newAccount, panelWithBubbles, saveLine, signInFixed } from './flows'
 
 // Likes, Top and Submit to Funnies. Needs seeded panels and at least two seeded
 // memes in Funnies (just seed <bundle>). The submit cases that need an account
@@ -127,16 +127,7 @@ test('an account a day old submits, sees it in review, is refused a second time 
   if (sourceId === null) return
   const email = `${AGED}@yoububl.test`
 
-  await page.goto('/')
-  await page.getByRole('banner').getByRole('button', { name: 'Sign in' }).click()
-  await signInAs(page, email)
-  // A new account is held at the handle form; an existing one lands signed in.
-  const handleForm = page.getByRole('heading', { level: 1, name: 'Pick a handle' })
-  const signedIn = page.getByRole('banner').getByRole('button', { name: AGED })
-  await expect(handleForm.or(signedIn)).toBeVisible()
-  if (await handleForm.isVisible()) {
-    await pickHandle(page, AGED)
-    await expect(signedIn).toBeVisible()
+  if ((await signInFixed(page, email, AGED)) === 'created') {
     test.skip(true, `created the aged account ${AGED}; it is backdated by just e2e-age, so the submit cases run from the next run`)
   }
 

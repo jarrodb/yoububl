@@ -33,6 +33,7 @@ type Config struct {
 	S3          S3
 	Share       Share
 	Images      Images
+	Cloudflare  Cloudflare
 	// WasmDir holds the renderer's WebAssembly build the API serves to
 	// browsers (render.wasm, wasm_exec.js). The image sets it; empty
 	// serves neither.
@@ -80,6 +81,16 @@ func (s Share) Require() error {
 	}
 	return errors.Join(errs...)
 }
+
+// Cloudflare is the CDN whose cache a hidden meme is dropped from. Both
+// settings or neither: with neither, nothing is purged.
+type Cloudflare struct {
+	ZoneID   string
+	APIToken string
+}
+
+// Enabled reports whether purging is configured.
+func (c Cloudflare) Enabled() bool { return c.ZoneID != "" && c.APIToken != "" }
 
 // MinSigningKeyBytes is the shortest key that signs image URLs.
 const MinSigningKeyBytes = 32
@@ -154,7 +165,12 @@ func Load(getenv Getenv) (*Config, error) {
 		WasmDir:     get("WASM_DIR"),
 	}
 
+	c.Cloudflare = Cloudflare{ZoneID: get("CLOUDFLARE_ZONE_ID"), APIToken: get("CLOUDFLARE_API_TOKEN")}
+
 	var errs []error
+	if (c.Cloudflare.ZoneID == "") != (c.Cloudflare.APIToken == "") {
+		errs = append(errs, fmt.Errorf("%sCLOUDFLARE_ZONE_ID and %sCLOUDFLARE_API_TOKEN go together", Prefix, Prefix))
+	}
 	if raw := get("IMAGE_SIGNING_KEY"); raw != "" {
 		key, err := decodeSigningKey(raw)
 		if err != nil {

@@ -184,3 +184,34 @@ func TestImageSigningKey(t *testing.T) {
 		})
 	}
 }
+
+func TestCloudflare(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		zone, token string
+		wantEnabled bool
+		wantErr     bool
+	}{
+		{name: "neither: nothing is purged"},
+		{name: "both", zone: "zone", token: "token", wantEnabled: true},
+		{name: "only the zone", zone: "zone", wantErr: true},
+		{name: "only the token", token: "token", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, err := config.Load(env(map[string]string{
+				"YOUBUBL_DATABASE_URL": "postgres://u@db/y", "YOUBUBL_CLOUDFLARE_ZONE_ID": tt.zone, "YOUBUBL_CLOUDFLARE_API_TOKEN": tt.token,
+			}))
+			if tt.wantErr {
+				require.ErrorContains(t, err, "YOUBUBL_CLOUDFLARE_ZONE_ID and YOUBUBL_CLOUDFLARE_API_TOKEN go together")
+				assert.NotContains(t, err.Error(), tt.token+"x", "no secret in the error")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantEnabled, c.Cloudflare.Enabled())
+		})
+	}
+}

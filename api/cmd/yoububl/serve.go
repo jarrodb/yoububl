@@ -14,6 +14,7 @@ import (
 	"github.com/jarrodb/yoububl/api/internal/logging"
 	"github.com/jarrodb/yoububl/api/internal/memes"
 	"github.com/jarrodb/yoububl/api/internal/migrations"
+	"github.com/jarrodb/yoububl/api/internal/purge"
 	"github.com/jarrodb/yoububl/api/internal/server"
 	"github.com/jarrodb/yoububl/api/internal/sources"
 	"github.com/jarrodb/yoububl/api/internal/storage"
@@ -53,6 +54,12 @@ func newServe() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var purger purge.Purger = purge.Logging{Log: log}
+			if cfg.Cloudflare.Enabled() {
+				purger = purge.NewCloudflare(cfg.Cloudflare.ZoneID, cfg.Cloudflare.APIToken, "", nil)
+			} else {
+				log.InfoContext(ctx, "no CDN configured: cached copies of hidden memes are not purged", "setting", config.Prefix+"CLOUDFLARE_ZONE_ID")
+			}
 			h, err := server.New(server.Deps{
 				Log: log, DB: pool,
 				Sources: sources.New(pool.Pool), Memes: memes.New(pool.Pool), Objects: objects,
@@ -63,6 +70,7 @@ func newServe() *cobra.Command {
 				PublicURL:       cfg.Share.PublicURL,
 				Boards:          memes.New(pool.Pool),
 				ImageSigningKey: cfg.Images.SigningKey,
+				Purger:          purger,
 			})
 			if err != nil {
 				return err

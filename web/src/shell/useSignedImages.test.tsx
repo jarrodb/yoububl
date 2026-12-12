@@ -100,6 +100,11 @@ describe('useSignedImages', () => {
     expect(refetch).toHaveBeenCalledTimes(1)
   })
 
+  it('answers whether it asked for fresh URLs: true the first time, false after', () => {
+    const { result } = renderHook(() => useSignedImages(vi.fn()))
+    expect([result.current(), result.current(), result.current()]).toEqual([true, false, false])
+  })
+
   it('allows another refetch for a failure after fresh URLs arrive on return', () => {
     const refetch = vi.fn()
     const { result } = renderHook(() => useSignedImages(refetch))

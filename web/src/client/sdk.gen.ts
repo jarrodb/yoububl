@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateBoardData, CreateBoardErrors, CreateBoardInviteData, CreateBoardInviteErrors, CreateBoardInviteResponses, CreateBoardResponses, CreateMemeData, CreateMemeErrors, CreateMemeResponses, DeleteBoardData, DeleteBoardErrors, DeleteBoardResponses, DeleteMeData, DeleteMeErrors, DeleteMemeData, DeleteMemeErrors, DeleteMemeResponses, DeleteMeResponses, GetBoardData, GetBoardErrors, GetBoardResponses, GetInviteData, GetInviteErrors, GetInviteResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LikeMemeData, LikeMemeErrors, LikeMemeResponses, ListBoardInvitesData, ListBoardInvitesErrors, ListBoardInvitesResponses, ListBoardMembersData, ListBoardMembersErrors, ListBoardMembersResponses, ListBoardMemesData, ListBoardMemesErrors, ListBoardMemesResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListMyBoardsData, ListMyBoardsErrors, ListMyBoardsResponses, ListMyMemesData, ListMyMemesErrors, ListMyMemesResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ReadyzData, ReadyzErrors, ReadyzResponses, RemoveBoardMemberData, RemoveBoardMemberErrors, RemoveBoardMemberResponses, ReportMemeData, ReportMemeErrors, ReportMemeResponses, RevokeBoardInviteData, RevokeBoardInviteErrors, RevokeBoardInviteResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses, SubmitMemeData, SubmitMemeErrors, SubmitMemeResponses, UnlikeMemeData, UnlikeMemeErrors, UnlikeMemeResponses } from './types.gen';
+import type { AppealMemeData, AppealMemeErrors, AppealMemeResponses, ApproveSubmissionData, ApproveSubmissionErrors, ApproveSubmissionResponses, CreateBoardData, CreateBoardErrors, CreateBoardInviteData, CreateBoardInviteErrors, CreateBoardInviteResponses, CreateBoardResponses, CreateMemeData, CreateMemeErrors, CreateMemeResponses, DecideAppealData, DecideAppealErrors, DecideAppealResponses, DeleteBoardData, DeleteBoardErrors, DeleteBoardResponses, DeleteMeData, DeleteMeErrors, DeleteMemeData, DeleteMemeErrors, DeleteMemeResponses, DeleteMeResponses, GetBoardData, GetBoardErrors, GetBoardResponses, GetInviteData, GetInviteErrors, GetInviteResponses, GetMeData, GetMeErrors, GetMemeData, GetMemeErrors, GetMemeImageData, GetMemeImageErrors, GetMemeImageResponses, GetMemeResponses, GetMeResponses, GetModCountsData, GetModCountsErrors, GetModCountsResponses, GetRendererData, GetRendererErrors, GetRendererResponses, GetSourceData, GetSourceErrors, GetSourceImageData, GetSourceImageErrors, GetSourceImageResponses, GetSourceResponses, GetSourceThumbData, GetSourceThumbErrors, GetSourceThumbResponses, GetVersionData, GetVersionResponses, HealthzData, HealthzResponses, HideMemeData, HideMemeErrors, HideMemeResponses, JoinInviteData, JoinInviteErrors, JoinInviteResponses, LikeMemeData, LikeMemeErrors, LikeMemeResponses, ListBoardInvitesData, ListBoardInvitesErrors, ListBoardInvitesResponses, ListBoardMembersData, ListBoardMembersErrors, ListBoardMembersResponses, ListBoardMemesData, ListBoardMemesErrors, ListBoardMemesResponses, ListMemesData, ListMemesErrors, ListMemesResponses, ListModActionsData, ListModActionsErrors, ListModActionsResponses, ListModAppealsData, ListModAppealsErrors, ListModAppealsResponses, ListModReportsData, ListModReportsErrors, ListModReportsResponses, ListModSubmissionsData, ListModSubmissionsErrors, ListModSubmissionsResponses, ListMyBoardsData, ListMyBoardsErrors, ListMyBoardsResponses, ListMyMemesData, ListMyMemesErrors, ListMyMemesResponses, ListNotificationsData, ListNotificationsErrors, ListNotificationsResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, MarkNotificationsReadData, MarkNotificationsReadErrors, MarkNotificationsReadResponses, ReadyzData, ReadyzErrors, ReadyzResponses, RejectSubmissionData, RejectSubmissionErrors, RejectSubmissionResponses, RemoveBoardMemberData, RemoveBoardMemberErrors, RemoveBoardMemberResponses, RemoveMemeData, RemoveMemeErrors, RemoveMemeResponses, ReportMemeData, ReportMemeErrors, ReportMemeResponses, RestoreMemeData, RestoreMemeErrors, RestoreMemeResponses, RevokeBoardInviteData, RevokeBoardInviteErrors, RevokeBoardInviteResponses, SetMyHandleData, SetMyHandleErrors, SetMyHandleResponses, SubmitMemeData, SubmitMemeErrors, SubmitMemeResponses, SuspendUserData, SuspendUserErrors, SuspendUserResponses, UnfeatureMemeData, UnfeatureMemeErrors, UnfeatureMemeResponses, UnlikeMemeData, UnlikeMemeErrors, UnlikeMemeResponses, UnsuspendUserData, UnsuspendUserErrors, UnsuspendUserResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -207,6 +207,32 @@ export const listMyMemes = <ThrowOnError extends boolean = false>(options?: Opti
 });
 
 /**
+ * The caller's notifications
+ *
+ * What moderators did that concerns the caller, newest first, in cursor pages.
+ */
+export const listNotifications = <ThrowOnError extends boolean = false>(options?: Options<ListNotificationsData, ThrowOnError>): RequestResult<ListNotificationsResponses, ListNotificationsErrors, ThrowOnError> => (options?.client ?? client).get<ListNotificationsResponses, ListNotificationsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/me/notifications',
+    ...options
+});
+
+/**
+ * Mark notifications read
+ *
+ * Marks the given notifications of the caller read, 1 to 100 IDs, usually those of the page shown. IDs that are not the caller's are ignored. Doing it again changes nothing.
+ */
+export const markNotificationsRead = <ThrowOnError extends boolean = false>(options: Options<MarkNotificationsReadData, ThrowOnError>): RequestResult<MarkNotificationsReadResponses, MarkNotificationsReadErrors, ThrowOnError> => (options.client ?? client).post<MarkNotificationsReadResponses, MarkNotificationsReadErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/me/notifications/read',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * List Funnies
  *
  * The featured memes, newest featured first, shuffled (order=mix) or most liked first (order=top), in cursor pages. A meme only its link shows is not listed. liked is the caller's; the answer depends on who asks, so it is not cached.
@@ -255,9 +281,24 @@ export const getMeme = <ThrowOnError extends boolean = false>(options: Options<G
 });
 
 /**
+ * Appeal a moderation action
+ *
+ * The author of a hidden or removed meme appeals the latest hide, removal or automatic hide, once per action. A suspended author may.
+ */
+export const appealMeme = <ThrowOnError extends boolean = false>(options: Options<AppealMemeData, ThrowOnError>): RequestResult<AppealMemeResponses, AppealMemeErrors, ThrowOnError> => (options.client ?? client).post<AppealMemeResponses, AppealMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/memes/{id}/appeal',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Meme image
  *
- * The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A hidden or removed meme's image answers 404 to everyone. A board meme's image needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store. Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.
+ * The rendered PNG, or with w a JPEG of that width (480, 960 or 1200) that is never upscaled. A v that is not the current version answers 404. Responses are cached for an hour, so a meme that is hidden or deleted stops showing within an hour. A published meme of the link lane is public. A board meme's image, and a hidden or removed meme's, needs the exp and sig of the signed URL in its meme, valid for about 10 minutes, and is sent private, no-store; only a meme's author, its board's members and moderators are given that URL. A published meme whose panel was withdrawn has no image: 404. Every refusal is a 404 with private, no-store, decided before a conditional request is answered 304.
  */
 export const getMemeImage = <ThrowOnError extends boolean = false>(options: Options<GetMemeImageData, ThrowOnError>): RequestResult<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError> => (options.client ?? client).get<GetMemeImageResponses, GetMemeImageErrors, ThrowOnError>({ url: '/api/v1/memes/{id}/image', ...options });
 
@@ -307,6 +348,192 @@ export const submitMeme = <ThrowOnError extends boolean = false>(options: Option
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/memes/{id}/submission',
     ...options
+});
+
+/**
+ * The moderation log
+ *
+ * Every moderator action and every automatic hide, newest first.
+ */
+export const listModActions = <ThrowOnError extends boolean = false>(options?: Options<ListModActionsData, ThrowOnError>): RequestResult<ListModActionsResponses, ListModActionsErrors, ThrowOnError> => (options?.client ?? client).get<ListModActionsResponses, ListModActionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/actions',
+    ...options
+});
+
+/**
+ * Pending appeals
+ *
+ * Appeals waiting for a moderator, oldest first, with the action appealed and the meme.
+ */
+export const listModAppeals = <ThrowOnError extends boolean = false>(options?: Options<ListModAppealsData, ThrowOnError>): RequestResult<ListModAppealsResponses, ListModAppealsErrors, ThrowOnError> => (options?.client ?? client).get<ListModAppealsResponses, ListModAppealsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/appeals',
+    ...options
+});
+
+/**
+ * Decide an appeal
+ *
+ * uphold keeps the moderation; reverse restores the meme. The reason is required and the author is told. A decision is final: an appeal not pending is 409 stale.
+ */
+export const decideAppeal = <ThrowOnError extends boolean = false>(options: Options<DecideAppealData, ThrowOnError>): RequestResult<DecideAppealResponses, DecideAppealErrors, ThrowOnError> => (options.client ?? client).post<DecideAppealResponses, DecideAppealErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/appeals/{id}/decide',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Queue sizes
+ *
+ * How many submissions, reported memes and appeals wait, for the tab badges.
+ */
+export const getModCounts = <ThrowOnError extends boolean = false>(options?: Options<GetModCountsData, ThrowOnError>): RequestResult<GetModCountsResponses, GetModCountsErrors, ThrowOnError> => (options?.client ?? client).get<GetModCountsResponses, GetModCountsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/counts',
+    ...options
+});
+
+/**
+ * Hide a meme
+ *
+ * Hides a published meme, closes its open reports, tells its author and drops its cached copies. It keeps its place in Funnies.
+ */
+export const hideMeme = <ThrowOnError extends boolean = false>(options: Options<HideMemeData, ThrowOnError>): RequestResult<HideMemeResponses, HideMemeErrors, ThrowOnError> => (options.client ?? client).post<HideMemeResponses, HideMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/memes/{id}/hide',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a meme
+ *
+ * Removes a published or hidden meme. Its stored images stay: only an appeal brings it back.
+ */
+export const removeMeme = <ThrowOnError extends boolean = false>(options: Options<RemoveMemeData, ThrowOnError>): RequestResult<RemoveMemeResponses, RemoveMemeErrors, ThrowOnError> => (options.client ?? client).post<RemoveMemeResponses, RemoveMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/memes/{id}/remove',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Restore a meme
+ *
+ * Publishes a hidden or removed meme again, or dismisses the open reports of a published one. Either way the open reports close. from is the status the moderator saw: a meme in another status now is 409 stale, with that status in state. The author is told only when the status changed. A published meme with no open reports is 409 stale.
+ */
+export const restoreMeme = <ThrowOnError extends boolean = false>(options: Options<RestoreMemeData, ThrowOnError>): RequestResult<RestoreMemeResponses, RestoreMemeErrors, ThrowOnError> => (options.client ?? client).post<RestoreMemeResponses, RestoreMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/memes/{id}/restore',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Take a meme out of Funnies
+ *
+ * Clears the meme's place in Funnies; it stays a link meme. The author is told and its cached copies dropped.
+ */
+export const unfeatureMeme = <ThrowOnError extends boolean = false>(options: Options<UnfeatureMemeData, ThrowOnError>): RequestResult<UnfeatureMemeResponses, UnfeatureMemeErrors, ThrowOnError> => (options.client ?? client).post<UnfeatureMemeResponses, UnfeatureMemeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/memes/{id}/unfeature',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Reported memes
+ *
+ * Memes with open reports: the heaviest first, then the one with the oldest open report. Each item lists the open reports.
+ */
+export const listModReports = <ThrowOnError extends boolean = false>(options?: Options<ListModReportsData, ThrowOnError>): RequestResult<ListModReportsResponses, ListModReportsErrors, ThrowOnError> => (options?.client ?? client).get<ListModReportsResponses, ListModReportsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/reports',
+    ...options
+});
+
+/**
+ * Pending submissions
+ *
+ * Submissions waiting for a moderator, oldest first, in cursor pages, each with its meme as a moderator sees it.
+ */
+export const listModSubmissions = <ThrowOnError extends boolean = false>(options?: Options<ListModSubmissionsData, ThrowOnError>): RequestResult<ListModSubmissionsResponses, ListModSubmissionsErrors, ThrowOnError> => (options?.client ?? client).get<ListModSubmissionsResponses, ListModSubmissionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/submissions',
+    ...options
+});
+
+/**
+ * Approve a submission
+ *
+ * Features the submitted meme. The submission must be pending, and the meme still published, in the link lane, from an approved panel, with an author who is not suspended; anything else is 409 stale and the submission stays pending. The author is notified.
+ */
+export const approveSubmission = <ThrowOnError extends boolean = false>(options: Options<ApproveSubmissionData, ThrowOnError>): RequestResult<ApproveSubmissionResponses, ApproveSubmissionErrors, ThrowOnError> => (options.client ?? client).post<ApproveSubmissionResponses, ApproveSubmissionErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/submissions/{id}/approve',
+    ...options
+});
+
+/**
+ * Reject a submission
+ *
+ * Rejects a pending submission with a reason, which the author is told. The meme stays a link meme and cannot be submitted again.
+ */
+export const rejectSubmission = <ThrowOnError extends boolean = false>(options: Options<RejectSubmissionData, ThrowOnError>): RequestResult<RejectSubmissionResponses, RejectSubmissionErrors, ThrowOnError> => (options.client ?? client).post<RejectSubmissionResponses, RejectSubmissionErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/submissions/{id}/reject',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Suspend a user
+ *
+ * A suspended user can sign in and read, not write. Their memes stay. Moderators and admins, and the caller, cannot be suspended (protected_user).
+ */
+export const suspendUser = <ThrowOnError extends boolean = false>(options: Options<SuspendUserData, ThrowOnError>): RequestResult<SuspendUserResponses, SuspendUserErrors, ThrowOnError> => (options.client ?? client).post<SuspendUserResponses, SuspendUserErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/users/{handle}/suspend',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Lift a suspension
+ *
+ * The reason is optional.
+ */
+export const unsuspendUser = <ThrowOnError extends boolean = false>(options: Options<UnsuspendUserData, ThrowOnError>): RequestResult<UnsuspendUserResponses, UnsuspendUserErrors, ThrowOnError> => (options.client ?? client).post<UnsuspendUserResponses, UnsuspendUserErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/mod/users/{handle}/unsuspend',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

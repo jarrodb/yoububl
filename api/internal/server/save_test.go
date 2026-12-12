@@ -27,6 +27,7 @@ import (
 
 	"github.com/jarrodb/yoububl/api/internal/logging"
 	"github.com/jarrodb/yoububl/api/internal/memes"
+	"github.com/jarrodb/yoububl/api/internal/purge"
 	"github.com/jarrodb/yoububl/api/internal/render"
 	"github.com/jarrodb/yoububl/api/internal/server"
 	"github.com/jarrodb/yoububl/api/internal/sources"
@@ -164,6 +165,8 @@ var saveTokens = fakeValidator{
 	"carol":     {Issuer: testIssuer, Subject: "email|carol", Role: "user"},
 	"dave":      {Issuer: testIssuer, Subject: "email|dave", Role: "user"},
 	"moderator": {Issuer: testIssuer, Subject: "email|mod", Role: "moderator"},
+	"mod2":      {Issuer: testIssuer, Subject: "email|mod2", Role: "moderator"},
+	"admin":     {Issuer: testIssuer, Subject: "email|admin", Role: "admin"},
 }
 
 const publicURL = "https://yoububl.test"
@@ -196,6 +199,8 @@ type saveOptions struct {
 	renderBudget int
 	// filter is the word filter; nil is the shipped list.
 	filter *wordfilter.Filter
+	// purger receives the cache purges.
+	purger purge.Purger
 	// logTo, when set, receives the server's log.
 	logTo io.Writer
 	// wrapMemes wraps the memes store the server reads and writes through.
@@ -254,7 +259,7 @@ func newSaveEnv(t *testing.T, opts saveOptions) *saveEnv {
 	h, err := server.New(server.Deps{
 		Log: log, DB: pingFunc(func(context.Context) error { return nil }),
 		Sources: sources.New(e.pool), Memes: store, Boards: e.repo, ImageSigningKey: testSigningKey, Clock: e.clock, Objects: e.objects, Users: users.New(e.pool), Validator: saveTokens,
-		WebOrigin: web.URL, PublicURL: publicURL, RenderBudget: opts.renderBudget, WordFilter: opts.filter,
+		WebOrigin: web.URL, PublicURL: publicURL, RenderBudget: opts.renderBudget, WordFilter: opts.filter, Purger: opts.purger,
 	})
 	require.NoError(t, err)
 	e.h = h

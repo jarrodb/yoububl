@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { boardPath } from '../api/boards'
 import { submissionLine } from '../api/funnies'
-import { GRID_SIZES, fetchMyMemes, imageFallback, imageSrcSet, isRestricted, memeBoard, memePath } from '../api/saved'
+import { GRID_SIZES, canShowImage, fetchMyMemes, imageFallback, imageSrcSet, isRestricted, isSignedImage, memeBoard, memePath } from '../api/saved'
 import type { MemeDetail, MyMeme, RestrictedMeme } from '../api/saved'
 import { usePaged } from '../api/paged'
 import { creditLine } from '../api/sources'
@@ -127,7 +127,7 @@ export function MyMemes() {
             return (
               <li key={m.id} className="meme-item">
                 <Link to={memePath(m.id)} className="feed-panel" aria-label={`Open meme from ${m.source.title}, ${when}`}>
-                  {m.available ? (
+                  {canShowImage(m) ? (
                     <img
                       className="feed-image"
                       src={imageFallback(m.image)}
@@ -138,7 +138,7 @@ export function MyMemes() {
                       height={m.height}
                       loading={i < 3 ? 'eager' : 'lazy'}
                       decoding="async"
-                      onError={board ? onImageError : undefined}
+                      onError={isSignedImage(m.image) ? onImageError : undefined}
                     />
                   ) : (
                     <span className="meme-gone" style={{ aspectRatio: `${String(m.width)} / ${String(m.height)}` }}>

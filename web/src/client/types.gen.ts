@@ -26,6 +26,17 @@ export type AddedBubble = {
     text: string;
 };
 
+export type AppealRequest = {
+    /**
+     * The action the author was shown (moderation.action_id). If another has replaced it, the appeal is refused (409 stale, state superseded).
+     */
+    action_id: string;
+    /**
+     * 1 to 500 characters after trimming, no control characters.
+     */
+    note: string;
+};
+
 export type AreaView = {
     id: string;
     kind: 'speech' | 'thought' | 'caption' | 'free';
@@ -123,6 +134,14 @@ export type CreatedInvite = {
     url: string;
 };
 
+export type DecideRequest = {
+    /**
+     * uphold keeps the moderation; reverse restores the meme.
+     */
+    decision: 'uphold' | 'reverse';
+    reason: string;
+};
+
 export type FieldError = {
     detail: string;
     field: string;
@@ -168,6 +187,13 @@ export type LikeState = {
     likes: number;
 };
 
+export type MarkReadRequest = {
+    /**
+     * The caller's own notification IDs, 1 to 100: usually those of the page shown. Others' are ignored.
+     */
+    ids: Array<string> | null;
+};
+
 export type Me = {
     created_at: string;
     /**
@@ -187,6 +213,10 @@ export type Me = {
      * A suspended user can sign in and read but not write.
      */
     status: 'active' | 'suspended';
+    /**
+     * Notifications from moderators not yet marked read.
+     */
+    unread_notifications: number;
 };
 
 export type Member = {
@@ -200,6 +230,12 @@ export type Member = {
 
 export type MemberList = {
     items: Array<Member> | null;
+};
+
+export type MemeAppeal = {
+    created_at: string;
+    decision_reason: null | string;
+    status: 'pending' | 'upheld' | 'reversed';
 };
 
 export type MemeAreaText = {
@@ -264,6 +300,10 @@ export type MemeDetail = {
      */
     image: string;
     /**
+     * The image URL in this response can be fetched: the meme has an image and, unless it is hidden or removed, its panel is still approved. False for a published meme whose panel was withdrawn.
+     */
+    image_available: boolean;
+    /**
      * The caller likes it; false when signed out.
      */
     liked: boolean;
@@ -275,6 +315,10 @@ export type MemeDetail = {
      * The caller made it; false when signed out.
      */
     mine: boolean;
+    /**
+     * What a moderator did to the meme and the appeal against it; set only for the author of a hidden or removed meme.
+     */
+    moderation: null | MemeModeration;
     /**
      * The meme this one remixes; null for none, or when that meme is no longer published.
      */
@@ -305,6 +349,27 @@ export type MemeList = {
      * Pass as cursor for the next page; absent on the last page.
      */
     next_cursor?: null | string;
+};
+
+export type MemeModeration = {
+    /**
+     * auto_hide: the reports hid it, with no moderator.
+     */
+    action: 'hide' | 'remove' | 'auto_hide';
+    /**
+     * The action, which an appeal names: it must still be the current one.
+     */
+    action_id: string;
+    /**
+     * The author's appeal of this action; null before one is made.
+     */
+    appeal: null | MemeAppeal;
+    at: string;
+    /**
+     * No appeal was made of this action yet.
+     */
+    can_appeal: boolean;
+    reason: null | string;
 };
 
 export type MemeSourceRef = {
@@ -353,6 +418,141 @@ export type MemeView = {
     width: number;
 };
 
+export type ModActionItem = {
+    action: 'approve' | 'reject' | 'hide' | 'restore' | 'remove' | 'unfeature' | 'suspend' | 'unsuspend' | 'auto_hide';
+    /**
+     * Null for the system, or once the moderator's account is gone.
+     */
+    actor_handle: null | string;
+    created_at: string;
+    id: string;
+    /**
+     * The meme's short ID; null for none, or once it is gone.
+     */
+    meme_id: null | string;
+    /**
+     * published, hidden or removed: the meme's status now; null when the entry names no meme or it is gone. A hidden or removed meme can be restored.
+     */
+    meme_status: null | string;
+    reason: null | string;
+    target_handle: null | string;
+};
+
+export type ModActionList = {
+    items: Array<ModActionItem> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type ModActionRef = {
+    action: 'hide' | 'remove' | 'auto_hide';
+    /**
+     * Null for the system (auto_hide).
+     */
+    actor_handle: null | string;
+    created_at: string;
+    id: string;
+    reason: null | string;
+};
+
+export type ModAppealItem = {
+    action: ModActionRef;
+    created_at: string;
+    /**
+     * The appeal's ID, for decide.
+     */
+    id: string;
+    meme: MemeDetail;
+    note: string;
+};
+
+export type ModAppealList = {
+    items: Array<ModAppealItem> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type ModCounts = {
+    /**
+     * Pending appeals.
+     */
+    appeals: number;
+    /**
+     * Memes with open reports.
+     */
+    reports: number;
+    /**
+     * Pending submissions.
+     */
+    submissions: number;
+};
+
+export type ModReportEntry = {
+    created_at: string;
+    note: null | string;
+    reason: 'hateful' | 'sexual' | 'harassment' | 'spam' | 'other';
+    /**
+     * The reporter's handle; null while they have none.
+     */
+    reporter: null | string;
+};
+
+export type ModReportItem = {
+    meme: MemeDetail;
+    /**
+     * The summed weight of the open reports; 3 hides a meme.
+     */
+    open_weight: number;
+    /**
+     * The open reports, oldest first.
+     */
+    reports: Array<ModReportEntry> | null;
+};
+
+export type ModReportList = {
+    items: Array<ModReportItem> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type ModSubmissionItem = {
+    created_at: string;
+    /**
+     * The submission's ID, for approve and reject.
+     */
+    id: string;
+    /**
+     * As a moderator sees it: every status and lane.
+     */
+    meme: MemeDetail;
+    submitter: ModUser;
+};
+
+export type ModSubmissionList = {
+    items: Array<ModSubmissionItem> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type ModUser = {
+    /**
+     * When the account was made; its age is the time since.
+     */
+    account_created_at: string;
+    /**
+     * Null while the user has none.
+     */
+    handle: null | string;
+};
+
 export type MyMemeItem = MemeDetail | RestrictedMeme;
 
 export type MyMemeList = {
@@ -361,6 +561,30 @@ export type MyMemeList = {
      * Pass as cursor for the next page; absent on the last page.
      */
     next_cursor?: null | string;
+};
+
+export type NotificationItem = {
+    created_at: string;
+    id: string;
+    kind: 'submission_approved' | 'submission_rejected' | 'meme_hidden' | 'meme_removed' | 'meme_restored' | 'meme_unfeatured' | 'appeal_upheld' | 'appeal_reversed' | 'account_suspended' | 'account_unsuspended';
+    /**
+     * The meme's short ID; null for none, or once it is gone.
+     */
+    meme_id: null | string;
+    read: boolean;
+    reason: null | string;
+};
+
+export type NotificationList = {
+    items: Array<NotificationItem> | null;
+    /**
+     * Pass as cursor for the next page; absent on the last page.
+     */
+    next_cursor?: null | string;
+};
+
+export type OptionalReasonRequest = {
+    reason?: string;
 };
 
 /**
@@ -381,9 +605,20 @@ export type Problem = {
      * urn:request:<id>, the request's id; quote it when reporting a problem.
      */
     instance?: string;
+    /**
+     * With stale: the state the target is in now, such as hidden or pending.
+     */
+    state?: string;
     status: number;
     title: string;
     type: string;
+};
+
+export type ReasonRequest = {
+    /**
+     * 1 to 300 characters after trimming, no control characters.
+     */
+    reason: string;
 };
 
 export type ReportRequest = {
@@ -392,6 +627,14 @@ export type ReportRequest = {
      */
     note?: string;
     reason: 'hateful' | 'sexual' | 'harassment' | 'spam' | 'other';
+};
+
+export type RestoreRequest = {
+    /**
+     * The status the moderator saw. If the meme is in another now, nothing is done (409 stale): a dismissal opened on a published meme cannot publish one another moderator removed.
+     */
+    from: 'published' | 'hidden' | 'removed';
+    reason?: string;
 };
 
 export type RestrictedMeme = {
@@ -1103,6 +1346,73 @@ export type ListMyMemesResponses = {
 
 export type ListMyMemesResponse = ListMyMemesResponses[keyof ListMyMemesResponses];
 
+export type ListNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/me/notifications';
+};
+
+export type ListNotificationsErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+};
+
+export type ListNotificationsError = ListNotificationsErrors[keyof ListNotificationsErrors];
+
+export type ListNotificationsResponses = {
+    /**
+     * One page of notifications.
+     */
+    200: NotificationList;
+};
+
+export type ListNotificationsResponse = ListNotificationsResponses[keyof ListNotificationsResponses];
+
+export type MarkNotificationsReadData = {
+    body: MarkReadRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/notifications/read';
+};
+
+export type MarkNotificationsReadErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+};
+
+export type MarkNotificationsReadError = MarkNotificationsReadErrors[keyof MarkNotificationsReadErrors];
+
+export type MarkNotificationsReadResponses = {
+    /**
+     * They are read.
+     */
+    204: void;
+};
+
+export type MarkNotificationsReadResponse = MarkNotificationsReadResponses[keyof MarkNotificationsReadResponses];
+
 export type ListMemesData = {
     body?: never;
     path?: never;
@@ -1269,6 +1579,52 @@ export type GetMemeResponses = {
 };
 
 export type GetMemeResponse = GetMemeResponses[keyof GetMemeResponses];
+
+export type AppealMemeData = {
+    body: AppealRequest;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/memes/{id}/appeal';
+};
+
+export type AppealMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * No such meme, or it is not published (not_found).
+     */
+    404: Problem;
+    /**
+     * This action was already appealed (already_appealed), or another has replaced it (stale, state superseded).
+     */
+    409: Problem;
+    /**
+     * The note is not 1 to 500 characters (bad_note), or the meme is not hidden or removed (not_appealable).
+     */
+    422: Problem;
+};
+
+export type AppealMemeError = AppealMemeErrors[keyof AppealMemeErrors];
+
+export type AppealMemeResponses = {
+    /**
+     * The appeal is pending.
+     */
+    201: MemeAppeal;
+};
+
+export type AppealMemeResponse = AppealMemeResponses[keyof AppealMemeResponses];
 
 export type GetMemeImageData = {
     body?: never;
@@ -1508,6 +1864,649 @@ export type SubmitMemeResponses = {
 };
 
 export type SubmitMemeResponse = SubmitMemeResponses[keyof SubmitMemeResponses];
+
+export type ListModActionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/mod/actions';
+};
+
+export type ListModActionsErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+};
+
+export type ListModActionsError = ListModActionsErrors[keyof ListModActionsErrors];
+
+export type ListModActionsResponses = {
+    /**
+     * One page of the log.
+     */
+    200: ModActionList;
+};
+
+export type ListModActionsResponse = ListModActionsResponses[keyof ListModActionsResponses];
+
+export type ListModAppealsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/mod/appeals';
+};
+
+export type ListModAppealsErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+};
+
+export type ListModAppealsError = ListModAppealsErrors[keyof ListModAppealsErrors];
+
+export type ListModAppealsResponses = {
+    /**
+     * One page of appeals.
+     */
+    200: ModAppealList;
+};
+
+export type ListModAppealsResponse = ListModAppealsResponses[keyof ListModAppealsResponses];
+
+export type DecideAppealData = {
+    body: DecideRequest;
+    path: {
+        /**
+         * The appeal's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/appeals/{id}/decide';
+};
+
+export type DecideAppealErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type DecideAppealError = DecideAppealErrors[keyof DecideAppealErrors];
+
+export type DecideAppealResponses = {
+    /**
+     * The appeal is decided.
+     */
+    204: void;
+};
+
+export type DecideAppealResponse = DecideAppealResponses[keyof DecideAppealResponses];
+
+export type GetModCountsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/mod/counts';
+};
+
+export type GetModCountsErrors = {
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+};
+
+export type GetModCountsError = GetModCountsErrors[keyof GetModCountsErrors];
+
+export type GetModCountsResponses = {
+    /**
+     * The counts.
+     */
+    200: ModCounts;
+};
+
+export type GetModCountsResponse = GetModCountsResponses[keyof GetModCountsResponses];
+
+export type HideMemeData = {
+    body: ReasonRequest;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/memes/{id}/hide';
+};
+
+export type HideMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type HideMemeError = HideMemeErrors[keyof HideMemeErrors];
+
+export type HideMemeResponses = {
+    /**
+     * The meme is hidden.
+     */
+    204: void;
+};
+
+export type HideMemeResponse = HideMemeResponses[keyof HideMemeResponses];
+
+export type RemoveMemeData = {
+    body: ReasonRequest;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/memes/{id}/remove';
+};
+
+export type RemoveMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type RemoveMemeError = RemoveMemeErrors[keyof RemoveMemeErrors];
+
+export type RemoveMemeResponses = {
+    /**
+     * The meme is removed.
+     */
+    204: void;
+};
+
+export type RemoveMemeResponse = RemoveMemeResponses[keyof RemoveMemeResponses];
+
+export type RestoreMemeData = {
+    body: RestoreRequest;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/memes/{id}/restore';
+};
+
+export type RestoreMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type RestoreMemeError = RestoreMemeErrors[keyof RestoreMemeErrors];
+
+export type RestoreMemeResponses = {
+    /**
+     * The meme is restored, or its reports are dismissed.
+     */
+    204: void;
+};
+
+export type RestoreMemeResponse = RestoreMemeResponses[keyof RestoreMemeResponses];
+
+export type UnfeatureMemeData = {
+    body: ReasonRequest;
+    path: {
+        /**
+         * Short public ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/memes/{id}/unfeature';
+};
+
+export type UnfeatureMemeErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type UnfeatureMemeError = UnfeatureMemeErrors[keyof UnfeatureMemeErrors];
+
+export type UnfeatureMemeResponses = {
+    /**
+     * The meme is out of Funnies.
+     */
+    204: void;
+};
+
+export type UnfeatureMemeResponse = UnfeatureMemeResponses[keyof UnfeatureMemeResponses];
+
+export type ListModReportsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/mod/reports';
+};
+
+export type ListModReportsErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+};
+
+export type ListModReportsError = ListModReportsErrors[keyof ListModReportsErrors];
+
+export type ListModReportsResponses = {
+    /**
+     * One page of reported memes.
+     */
+    200: ModReportList;
+};
+
+export type ListModReportsResponse = ListModReportsResponses[keyof ListModReportsResponses];
+
+export type ListModSubmissionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A next_cursor from the previous page.
+         */
+        cursor?: null | string;
+        /**
+         * Page size, 24 when absent.
+         */
+        limit?: null | number;
+    };
+    url: '/api/v1/mod/submissions';
+};
+
+export type ListModSubmissionsErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+};
+
+export type ListModSubmissionsError = ListModSubmissionsErrors[keyof ListModSubmissionsErrors];
+
+export type ListModSubmissionsResponses = {
+    /**
+     * One page of submissions.
+     */
+    200: ModSubmissionList;
+};
+
+export type ListModSubmissionsResponse = ListModSubmissionsResponses[keyof ListModSubmissionsResponses];
+
+export type ApproveSubmissionData = {
+    body?: never;
+    path: {
+        /**
+         * The submission's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/submissions/{id}/approve';
+};
+
+export type ApproveSubmissionErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+};
+
+export type ApproveSubmissionError = ApproveSubmissionErrors[keyof ApproveSubmissionErrors];
+
+export type ApproveSubmissionResponses = {
+    /**
+     * The meme is in Funnies.
+     */
+    204: void;
+};
+
+export type ApproveSubmissionResponse = ApproveSubmissionResponses[keyof ApproveSubmissionResponses];
+
+export type RejectSubmissionData = {
+    body: ReasonRequest;
+    path: {
+        /**
+         * The submission's ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/submissions/{id}/reject';
+};
+
+export type RejectSubmissionErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type RejectSubmissionError = RejectSubmissionErrors[keyof RejectSubmissionErrors];
+
+export type RejectSubmissionResponses = {
+    /**
+     * The submission is rejected.
+     */
+    204: void;
+};
+
+export type RejectSubmissionResponse = RejectSubmissionResponses[keyof RejectSubmissionResponses];
+
+export type SuspendUserData = {
+    body: ReasonRequest;
+    path: {
+        /**
+         * The user's handle.
+         */
+        handle: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/users/{handle}/suspend';
+};
+
+export type SuspendUserErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is not a moderator (not_moderator), is suspended (suspended), or the user is protected (protected_user).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type SuspendUserError = SuspendUserErrors[keyof SuspendUserErrors];
+
+export type SuspendUserResponses = {
+    /**
+     * The user is suspended.
+     */
+    204: void;
+};
+
+export type SuspendUserResponse = SuspendUserResponses[keyof SuspendUserResponses];
+
+export type UnsuspendUserData = {
+    body: OptionalReasonRequest;
+    path: {
+        /**
+         * The user's handle.
+         */
+        handle: string;
+    };
+    query?: never;
+    url: '/api/v1/mod/users/{handle}/unsuspend';
+};
+
+export type UnsuspendUserErrors = {
+    /**
+     * A parameter is not valid (bad_request).
+     */
+    400: Problem;
+    /**
+     * No valid token (unauthorized).
+     */
+    401: Problem;
+    /**
+     * The caller is suspended (suspended) or not a moderator or admin (not_moderator).
+     */
+    403: Problem;
+    /**
+     * No such meme, submission, appeal or user (not_found).
+     */
+    404: Problem;
+    /**
+     * The state has moved (stale): another moderator acted first, or the target changed. state names what it is now.
+     */
+    409: Problem;
+    /**
+     * The reason is missing where required, over 300 characters, or holds a control character (bad_reason).
+     */
+    422: Problem;
+};
+
+export type UnsuspendUserError = UnsuspendUserErrors[keyof UnsuspendUserErrors];
+
+export type UnsuspendUserResponses = {
+    /**
+     * The suspension is lifted.
+     */
+    204: void;
+};
+
+export type UnsuspendUserResponse = UnsuspendUserResponses[keyof UnsuspendUserResponses];
 
 export type GetRendererData = {
     body?: never;

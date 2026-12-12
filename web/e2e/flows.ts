@@ -49,3 +49,23 @@ export async function saveLine(page: Page, sourceId: string, line: string, query
   await expect(page).toHaveURL(MEME_URL)
   return page.url()
 }
+
+/**
+ * Signs in a long-lived e2e account by its email and keeps it. A new account
+ * is held at the handle form: it gets `handle`, and the answer is 'created'
+ * so a test can skip what needs the account to be a day old.
+ */
+export async function signInFixed(page: Page, email: string, handle: string): Promise<'ready' | 'created'> {
+  await page.goto('/')
+  await page.getByRole('banner').getByRole('button', { name: 'Sign in' }).click()
+  await signInAs(page, email)
+  const form = page.getByRole('heading', { level: 1, name: 'Pick a handle' })
+  const me = page.getByRole('banner').getByRole('button', { name: handle })
+  await expect(form.or(me)).toBeVisible()
+  if (await form.isVisible()) {
+    await pickHandle(page, handle)
+    await expect(me).toBeVisible()
+    return 'created'
+  }
+  return 'ready'
+}

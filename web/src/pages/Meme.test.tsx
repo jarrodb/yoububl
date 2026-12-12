@@ -21,10 +21,12 @@ const base: MemeDetail = {
   parent_id: null,
   featured: false,
   available: true,
+  image_available: true,
   board: null,
   likes: 0,
   liked: false,
   submission: null,
+  moderation: null,
   mine: false,
   status: 'published',
   hidden_reason: null,
@@ -228,8 +230,8 @@ describe('Meme page', () => {
       expect(screen.getByRole('button', { name: 'Delete meme' })).toBeEnabled()
     })
 
-    it('explains a hidden meme and shows no image, share sheet, or report', async () => {
-      open({ ...base, mine: true, status: 'hidden', hidden_reason: 'reports', available: false })
+    it('explains a hidden meme that has no image, and shows no share sheet or report', async () => {
+      open({ ...base, mine: true, status: 'hidden', hidden_reason: 'reports', available: false, image_available: false })
       expect(await screen.findByText(/^Hidden\. Other people reported it/)).toBeInTheDocument()
       expect(screen.queryByRole('img', { name: /Mutt and Jeff/ })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
@@ -237,7 +239,7 @@ describe('Meme page', () => {
     })
 
     it('says the panel is gone and offers only Delete when a published meme is not available', async () => {
-      open({ ...base, mine: true, available: false })
+      open({ ...base, mine: true, available: false, image_available: false })
       expect(await screen.findByText('The panel this meme was made from is no longer available.')).toBeInTheDocument()
       expect(screen.queryByRole('img', { name: /Mutt and Jeff/ })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
@@ -249,6 +251,95 @@ describe('Meme page', () => {
       open({ ...base, mine: true, available: false }, { share: true })
       await screen.findByText(/no longer available/)
       expect(screen.queryByRole('region', { name: 'Share' })).not.toBeInTheDocument()
+    })
+
+    it('shows the moderation notice with Appeal for the author of a hidden meme, in place of the plain note', async () => {
+      open({
+        ...base,
+        mine: true,
+        status: 'hidden',
+        hidden_reason: 'reports',
+        available: false,
+        moderation: { action: 'hide', action_id: 'act00001', reason: 'Not suitable.', at: '2026-12-10T09:00:00Z', appeal: null, can_appeal: true },
+      })
+      expect(await screen.findByText('Hidden by a moderator. Not suitable.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Appeal' })).toBeInTheDocument()
+      expect(screen.queryByText(/^Hidden\. Other people reported it/)).not.toBeInTheDocument()
+    })
+
+    it('sends an appeal from the meme page and shows it as pending', async () => {
+      open(
+        {
+          ...base,
+        mine: true,
+          status: 'removed',
+          available: false,
+          moderation: { action: 'remove', action_id: 'act00001', reason: 'Breaks the rules.', at: '2026-12-10T09:00:00Z', appeal: null, can_appeal: true },
+        },
+        undefined,
+        (r) =>
+          r.method === 'POST' && r.path.endsWith('/appeal')
+            ? Response.json({ status: 'pending', decision_reason: null, created_at: '2026-12-10T10:00:00Z' }, { status: 201 })
+            : undefined,
+      )
+      await userEvent.click(await screen.findByRole('button', { name: 'Appeal' }))
+      await userEvent.type(screen.getByLabelText('Note for the moderator'), 'It was a joke.')
+      await userEvent.click(screen.getByRole('button', { name: 'Send appeal' }))
+      expect(await screen.findByText(/A moderator will decide\./)).toBeInTheDocument()
+      expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ action_id: 'act00001', note: 'It was a joke.' })
+    })
+
+    it('on a superseded decision refetches the meme, says the decision changed, and offers the appeal for the newer one', async () => {
+      const served = {
+        ...base,
+        mine: true,
+        status: 'hidden',
+        available: false,
+        moderation: { action: 'hide', action_id: 'act00001', reason: 'Not suitable.', at: '2026-12-10T09:00:00Z', appeal: null, can_appeal: true },
+      } as MemeDetail
+      open(served, undefined, (r) => {
+        if (!(r.method === 'POST' && r.path.endsWith('/appeal'))) return undefined
+        // A moderator replaced the decision before the appeal arrived.
+        served.status = 'removed'
+        served.moderation = { action: 'remove', action_id: 'act00002', reason: 'Breaks the rules.', at: '2026-12-10T09:30:00Z', appeal: null, can_appeal: true }
+        return Response.json({ status: 409, code: 'stale', state: 'superseded' }, { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+      })
+      await userEvent.click(await screen.findByRole('button', { name: 'Appeal' }))
+      await userEvent.type(screen.getByLabelText('Note for the moderator'), 'About the first decision.')
+      await userEvent.click(screen.getByRole('button', { name: 'Send appeal' }))
+      // The newer decision and its reason are on screen, with why.
+      expect(await screen.findByText('Removed by a moderator. Breaks the rules.')).toBeInTheDocument()
+      expect(screen.getByText(/A moderator has changed this decision since you opened the page/)).toBeInTheDocument()
+      // Appealing again names the newer action.
+      await userEvent.click(screen.getByRole('button', { name: 'Appeal' }))
+      await userEvent.type(screen.getByLabelText('Note for the moderator'), 'About the new one.')
+      served.moderation = { ...served.moderation, appeal: null } as NonNullable<MemeDetail['moderation']>
+      await userEvent.click(screen.getByRole('button', { name: 'Send appeal' }))
+      await waitFor(() => {
+        expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/appeal')).map((c) => c.body)).toEqual([
+          { action_id: 'act00001', note: 'About the first decision.' },
+          { action_id: 'act00002', note: 'About the new one.' },
+        ])
+      })
+    })
+
+    it('shows the decision of an appeal that was upheld', async () => {
+      open({
+        ...base,
+        mine: true,
+        status: 'hidden',
+        available: false,
+        moderation: {
+          action: 'hide',
+          action_id: 'act00001',
+          reason: 'Not suitable.',
+          at: '2026-12-10T09:00:00Z',
+          appeal: { status: 'upheld', decision_reason: 'The rules are clear.', created_at: '2026-12-10T10:00:00Z' },
+          can_appeal: false,
+        },
+      })
+      expect(await screen.findByText('Appeal decided: the decision stands. The rules are clear.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Appeal' })).not.toBeInTheDocument()
     })
 
     it('explains a removed meme', async () => {
@@ -473,6 +564,59 @@ describe('Meme page', () => {
         await screen.findByText(/^Hidden\./)
         expect(screen.queryByRole('button', { name: 'Submit to Funnies' })).not.toBeInTheDocument()
       })
+    })
+  })
+
+  describe('a hidden or removed meme with a signed image', () => {
+    const signed = '/api/v1/memes/meme0001/image?v=abc&exp=1&sig=zz'
+    const hidden = {
+      ...base,
+      mine: true,
+      status: 'hidden',
+      available: false,
+      image: signed,
+      moderation: { action: 'hide', action_id: 'act00001', reason: 'Not suitable.', at: '2026-12-10T09:00:00Z', appeal: null, can_appeal: true },
+    } as MemeDetail
+
+    beforeEach(() => {
+      setAuth({ isAuthenticated: true })
+    })
+
+    it('shows the image beside the notice to its author, with no Share, Remix or Report', async () => {
+      open(hidden)
+      const img = await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      expect(img.getAttribute('src')).toContain('&sig=zz&w=960')
+      expect(screen.getByText('Hidden by a moderator. Not suitable.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Remix' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Report' })).not.toBeInTheDocument()
+    })
+
+    it('asks for the meme again once when its signed image fails', async () => {
+      open(hidden)
+      const img = await screen.findByRole('img', { name: /Mutt and Jeff/ })
+      const gets = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/memes/meme0001').length
+      fireEvent.error(img)
+      await waitFor(() => {
+        expect(gets()).toBe(2)
+      })
+      fireEvent.error(img)
+      expect(gets()).toBe(2)
+    })
+  })
+
+  describe('image_available', () => {
+    it('decides the image, not the meme\'s availability or the shape of the URL', async () => {
+      // Hidden, not available to everyone, but the author can fetch the image: it shows.
+      open({ ...base, mine: true, status: 'hidden', available: false, image_available: true, image: '/api/v1/memes/meme0001/image?v=abc&exp=1&sig=zz' })
+      expect(await screen.findByRole('img', { name: /Mutt and Jeff/ })).toBeInTheDocument()
+    })
+
+    it('shows no image when the server says it cannot be fetched, even for a public-looking URL', async () => {
+      setAuth({ isAuthenticated: true })
+      open({ ...base, mine: true, available: false, image_available: false })
+      await screen.findByText('The panel this meme was made from is no longer available.')
+      expect(screen.queryByRole('img', { name: /Mutt and Jeff/ })).not.toBeInTheDocument()
     })
   })
 })
