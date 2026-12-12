@@ -2,7 +2,7 @@
 
 ## Project
 
-yoububl turns real comic panels into captioned memes. People upload a panel, mark its speech bubbles, and the app clears the original lettering; anyone signed in types new lines into the bubbles and posts the result to Funnies. Design and decisions: `docs/specs/2026-12-08-yoububl-rebuild-design.md`. Product and visual context: `PRODUCT.md`, `DESIGN.md`.
+yoububl turns real comic panels into captioned memes. People type new lines into a panel's speech bubbles and save the result to a short link, to a private board, or submit it to Funnies, the public feed, which moderators review. Uploading panels is a later phase. Design and decisions: `docs/specs/2026-12-08-yoububl-rebuild-design.md`. Product and visual context: `PRODUCT.md`, `DESIGN.md`.
 
 ## Architecture
 
@@ -54,6 +54,9 @@ just e2e
 - Production deploys like pryr and mdm: `k8s-yoububl` pins the chart for Argo CD; the app's own tunnel, AWS account, and Auth0 tenant. OpenTofu in `infra/` runs by hand, never in CI.
 - Rendering is deterministic. A change to `internal/render` output updates `testdata/golden.json` with `-update` and bumps `render.Version`. The server renders on amd64; arm64 is not bit-identical.
 - All containers run as non-root, drop all capabilities, and use a read-only root filesystem.
+
+- Board memes, and hidden or removed memes shown to their author and moderators, are served through signed image URLs (`api.imageSigning`). Only canonical public image URLs get public cache headers; hide, remove, unfeature and author delete purge them from Cloudflare after commit.
+- e2e uses fixed accounts `e2eaged`, `e2eauthor` and `e2emod` (`moderator@yoububl.test`), aged by `just e2e-age` against the kind database only. Do not run Go tests (testcontainers) while e2e runs.
 
 ## Principles
 
