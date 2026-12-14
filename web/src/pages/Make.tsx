@@ -31,6 +31,10 @@ export function Make() {
               : 'Pick a panel, then type into its bubbles.'}
           </p>
         )}
+        {/* The top bar's Upload link is hidden on phones; this is their way there. */}
+        <Link to="/upload" className="page-upload">
+          Upload a panel
+        </Link>
       </div>
 
       {state.status === 'loading' && <p className="status status-fill">Loading panels…</p>}

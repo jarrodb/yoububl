@@ -169,7 +169,7 @@ function MemeList({ order, seed }: { order: MemeOrder; seed: number }) {
                   <LikeButton key={`${m.id}:${String(m.likes)}:${String(m.liked)}`} id={m.id} likes={m.likes} liked={m.liked} own={m.mine} />
                   <span className="feed-credit">{creditLine(m.source)}</span>
                 </span>
-                <Link to={`/make/${m.source.id}`} className="button">
+                <Link to={`/make/${m.source.id}`} className="button button-soft">
                   Make your own
                 </Link>
               </div>
