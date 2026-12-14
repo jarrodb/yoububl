@@ -1,5 +1,5 @@
 // Writes the favicon and app icons into web/public from icon.svg.
-// Favicon: the blue bubble on transparent. App icon: the bubble in white on blue.
+// Favicon: the blue bubble with a white b on transparent. App icon: a white bubble with a blue b on blue.
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
@@ -21,7 +21,7 @@ function appIcon(size) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="${size}" height="${size}">` +
     `<rect width="1024" height="1024" fill="${blue}"/>` +
     `<svg x="${(1024 - w) / 2}" y="${(1024 - h) / 2}" width="${w}" height="${h}" viewBox="${viewBox}">` +
-    body.replace(`fill="${blue}"`, 'fill="#ffffff"') + '</svg></svg>';
+    body.replace(/fill="(#006ce2|#ffffff)"/g, (_, c) => `fill="${c === blue ? '#ffffff' : blue}"`) + '</svg></svg>';
 }
 
 // Square favicon canvas with the bubble centered.

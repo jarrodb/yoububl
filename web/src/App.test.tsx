@@ -40,6 +40,22 @@ describe('App shell', () => {
     expect(within(header).getByRole('button', { name: 'Sign in' })).toBeEnabled()
   })
 
+  it.each([
+    ['/', 'Funnies'],
+    ['/make', 'Make one'],
+    ['/make/Pnl_0001', 'Make one'],
+    ['/boards', 'Boards'],
+    ['/b/Brd_0001', 'Boards'],
+  ])('marks the current tab in the phone tab bar at %s', (path, current) => {
+    renderAt(path)
+    const tabs = screen.getByRole('navigation', { name: 'Tabs' })
+    for (const name of ['Funnies', 'Make one', 'Boards']) {
+      const link = within(tabs).getByRole('link', { name })
+      if (name === current) expect(link).toHaveAttribute('aria-current', 'page')
+      else expect(link).not.toHaveAttribute('aria-current')
+    }
+  })
+
   it('signs in and comes back to the current page', async () => {
     renderAt('/make')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))

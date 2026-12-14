@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node measure.mjs && node render.mjs construction.svg construction.png 1400 && node icons.mjs",
+    "build": "node wordmark.mjs && node icons.mjs",
     "icons": "node icons.mjs"
   },
   "dependencies": {
