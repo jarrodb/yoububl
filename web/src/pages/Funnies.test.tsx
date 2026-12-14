@@ -125,12 +125,23 @@ describe('Funnies', () => {
       expect(seeds().at(-1)).not.toBe(before)
     })
 
+    // Hidden on wide screens by CSS; a phone still shows it beside the order controls.
     await userEvent.click(screen.getByRole('button', { name: 'Hide the shuffle button' }))
-    expect(screen.queryByRole('button', { name: 'Shuffle' })).not.toBeInTheDocument()
+    expect(document.querySelector('.shuffle')).toHaveAttribute('data-hidden')
     unmount()
     renderFunnies()
     await screen.findByRole('radiogroup', { name: 'Order' })
-    expect(screen.queryByRole('button', { name: 'Shuffle' })).not.toBeInTheDocument()
+    expect(document.querySelector('.shuffle')).toHaveAttribute('data-hidden')
+  })
+
+  it('keeps one Shuffle button in the page head, so a phone shows it beside the order controls', async () => {
+    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ items: [], next_cursor: null }))))
+    const { container } = renderFunnies()
+    await screen.findByRole('radiogroup', { name: 'Order' })
+    const buttons = screen.getAllByRole('button', { name: 'Shuffle' })
+    expect(buttons).toHaveLength(1)
+    expect(container.querySelector('.funnies-actions')).toContainElement(buttons[0] ?? null)
   })
 
   it('keeps keyboard focus on the order control when switching', async () => {

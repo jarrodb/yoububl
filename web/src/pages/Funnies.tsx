@@ -27,7 +27,7 @@ export function Funnies() {
     <div className="column">
       <div className="page-head">
         <h1>Funnies</h1>
-        <div className="page-actions">
+        <div className="page-actions funnies-actions">
           <div className="segmented" role="radiogroup" aria-label="Order">
             {orders.map((o) => (
               <label key={o.value}>
@@ -44,6 +44,15 @@ export function Funnies() {
               </label>
             ))}
           </div>
+          {/* Floats in the corner on wide screens; on a phone it sits here, off the panels. */}
+          {order === 'mix' && (
+            <ShuffleButton
+              onShuffle={() => {
+                setSeed(reseed())
+                window.scrollTo({ top: 0 })
+              }}
+            />
+          )}
           <Link to="/make" className="button button-primary">
             Make one
           </Link>
@@ -58,15 +67,22 @@ export function Funnies() {
       ) : (
         <MemeList key={`${order}-${String(seed)}-${String(isAuthenticated)}`} order={order} seed={seed} />
       )}
-      {order === 'mix' && (
-        <ShuffleButton
-          onShuffle={() => {
-            setSeed(reseed())
-            window.scrollTo({ top: 0 })
-          }}
-        />
-      )}
     </div>
+  )
+}
+
+function ShuffleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path
+        d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   )
 }
 
@@ -81,26 +97,17 @@ function shuffleHidden(): boolean {
 }
 
 /**
- * A quiet floating button that reshuffles Mix. Faint until hovered or
- * focused; its x hides it for good on this device.
+ * Reshuffles Mix. On wide screens a quiet floating button, faint until hovered
+ * or focused, whose x hides it for good on this device. On a phone an icon
+ * button beside the order controls, which the x does not hide (app.css).
  */
 function ShuffleButton({ onShuffle }: { onShuffle: () => void }) {
   const [hidden, setHidden] = useState(shuffleHidden)
-  if (hidden) return null
   return (
-    <div className="shuffle">
-      <button type="button" className="shuffle-go" onClick={onShuffle}>
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path
-            d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        Shuffle
+    <div className="shuffle" data-hidden={hidden || undefined}>
+      <button type="button" className="shuffle-go" aria-label="Shuffle" onClick={onShuffle}>
+        <ShuffleIcon />
+        <span className="shuffle-label">Shuffle</span>
       </button>
       <button
         type="button"

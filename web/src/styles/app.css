@@ -777,6 +777,55 @@ h2 {
   outline-offset: 1px;
 }
 
+/* Hidden by its x on wide screens only. */
+.shuffle[data-hidden] {
+  display: none;
+}
+
+/* Phone: no floating over the panels. Shuffle is an icon button in the page
+   head, and order, Shuffle and Make one share one line, sized the same on Mix,
+   New and Top so the order control stays put as Shuffle comes and goes. */
+@media (max-width: 40rem) {
+  .funnies-actions {
+    flex-basis: 100%;
+    gap: 0.375rem;
+  }
+
+  .funnies-actions .segmented span {
+    min-width: 2.5rem;
+    padding-inline: 0.375rem;
+  }
+
+  .funnies-actions .button {
+    padding-inline: 0.75rem;
+  }
+
+  .shuffle,
+  .shuffle[data-hidden] {
+    position: static;
+    display: flex;
+    padding: 0;
+    border: 0;
+    background: none;
+    opacity: 1;
+  }
+
+  /* .shuffle button sets the pill border and display, so these name .shuffle too. */
+  .shuffle .shuffle-go {
+    width: 2.25rem;
+    min-height: 2.25rem;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-sm);
+  }
+
+  .shuffle-label,
+  .shuffle .shuffle-hide {
+    display: none;
+  }
+}
+
 /* Account menu */
 .account-slot {
   display: inline-block;
